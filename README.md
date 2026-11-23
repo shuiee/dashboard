@@ -1,6 +1,6 @@
 # VESPER
 
-Live panel for **Fresh Food Off Earth** (VESPER, earlier working name RipeBy): modular sealed pods, one fruit each, that sense the ethylene the fruit gives off, watch it with a camera, and run a small fan to flush the gas before ripening spreads.
+Live panel for **VESPER**: modular sealed pods, one fruit each, that sense the ethylene the fruit gives off, watch it with a camera, and run a small fan to flush the gas before ripening spreads.
 
 **Open it:** <https://shuiee.github.io/dashboard/>, or double-click `index.html`. No build step and no install.
 
