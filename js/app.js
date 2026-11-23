@@ -115,10 +115,6 @@
 
   function onLiveMeta(LP, meta) {
     LP.meta = meta || {};
-    if (LP.meta.fruit) {
-      const name = String(LP.meta.fruit);
-      LP.cfg.fruit = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-    }
     if (LP.meta.frameUrl) LP.cam.show(LP.meta.frameUrl, LP.meta.frameT);
     if (LP.ready && LP.meta.loadT !== LP.lastLoadT) { applyLiveBaseline(LP); rebuildLive(LP); }
     S.dirty = true;
@@ -387,7 +383,7 @@
 
   function renderStatus(v, rank) {
     const k = S.sel;
-    let s = 'POD ' + pad2(k + 1) + ' · ' + String(v.pc.fruit || '').toUpperCase();
+    let s = 'POD ' + pad2(k + 1); // the panel never says what is inside a pod
     if (v.noSensor) s += ' · NO SENSOR';
     else if (v.offline) s += ' · NO SIGNAL';
     else if (v.st) {
@@ -506,7 +502,7 @@
       setAttr(b.firstChild, 'data-c', S.test ? 'green' : (stage ? lampOf[stage] : ''));
       const word = v.noSensor ? 'No sensor' : v.offline ? 'No signal' : !v.st ? 'No data' : !v.st.loaded ? 'Empty'
         : stage === 'spoiled' ? 'Check' : cfg.eat.stages[v.st.stage].word;
-      const label = 'POD ' + pad2(k + 1) + ', ' + v.pc.fruit + ': ' + word + (rank[k] ? ', eat ' + ordinal(rank[k]).toLowerCase() : '');
+      const label = 'POD ' + pad2(k + 1) + ': ' + word + (rank[k] ? ', eat ' + ordinal(rank[k]).toLowerCase() : '');
       setAttr(b, 'aria-label', label);
       setAttr(b, 'title', label);
     });

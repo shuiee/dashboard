@@ -115,9 +115,10 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .cam-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .cam[data-s="stale"] .cam-img img { opacity: 0.55; }
 .cam-corners { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
-.cam-o { position: absolute; z-index: 2; font-size: 13px; color: var(--label); letter-spacing: 0.06em; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: nowrap; }
-.cam-o.tl { left: 22px; top: 20px; } .cam-o.tr { right: 22px; top: 20px; }
-.cam-o.bl { left: 22px; bottom: 18px; } .cam-o.br { right: 22px; bottom: 18px; }
+.cam-o { position: absolute; z-index: 2; font-size: 13px; color: var(--label); letter-spacing: 0.06em; white-space: nowrap; }
+.cam-o:not(:empty) { padding: 2px 6px; background: rgba(2, 3, 4, 0.72); } /* readable over a bright photo */
+.cam-o.tl { left: 18px; top: 18px; } .cam-o.tr { right: 18px; top: 18px; }
+.cam-o.bl { left: 18px; bottom: 16px; } .cam-o.br { right: 18px; bottom: 16px; }
 .cam-empty { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 0 64px; text-align: center; font-size: 13px; line-height: 1.6; color: var(--off); letter-spacing: 0.03em; }
 .cam-empty:empty { display: none; }
 

@@ -277,14 +277,14 @@
 
     if (series.loadT != null && prev && prev.t < series.loadT && t >= series.loadT) {
       const b = series.base;
-      add('INFO', pod.fruit + ' loaded. Baseline ' + F.fmt.num(b.raw, 1) + ' ppb at ' + F.fmt.num(b.temp, 2) +
+      add('INFO', 'Produce loaded. Baseline ' + F.fmt.num(b.raw, 1) + ' ppb at ' + F.fmt.num(b.temp, 2) +
         ' C (' + b.n + ' samples)');
     }
 
     // Eat readiness steps
     if (st.loaded && st.stage != null && (!prev || prev.stage == null || st.stage > prev.stage) && st.stage > 0) {
       const sg = cfg.eat.stages[st.stage];
-      add(st.stage === 3 ? 'ADVS' : 'INFO', pod.fruit + ' now ' + sg.label.toLowerCase());
+      add(st.stage === 3 ? 'ADVS' : 'INFO', 'Readiness: ' + sg.label.toLowerCase());
     }
 
     // Fan and vent advice

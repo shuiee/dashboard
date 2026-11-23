@@ -25,7 +25,7 @@ One screen, laid out like a flight locker display: a dark bezel with an arched s
 
 **On the screen**
 
-- **Status line**: the pod, its fruit, its readiness word (*Wait*, *Soon*, *Ready*, *Eat now*), *Fan on* or *Vent needed* when it applies, and its place in the eat order. The GMT clock is the time of the readings shown. The time window (10 min, 1 h or all) is chosen on the right.
+- **Status line**: the pod (never what is inside it), its readiness word (*Wait*, *Soon*, *Ready*, *Eat now*), *Fan on* or *Vent needed* when it applies, and its place in the eat order. The GMT clock is the time of the readings shown. The time window (10 min, 1 h or all) is chosen on the right.
 - **Three live logs**: ethylene (temperature-corrected rise above baseline, with the ripening rate and the vent and caution limits), temperature (with the cabin range) and humidity (with its caution limit). Each has a 7-segment readout, min and max for the window, and a trace with fan runs shaded blue and the load marked.
 - **Camera**: the newest frame from the pod camera, with when it was taken, its size, and what the classifier sees.
 - **Lamps**: C2H4, T/RH, CAM, FAN.
