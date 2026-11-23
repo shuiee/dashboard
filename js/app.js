@@ -1,6 +1,6 @@
 /*
  * app.js
- * Wires the replay clock, the live adapters, the rules and the display together.
+ * Wires the replay clock, the live feeds, the rules and the VESPER panel together.
  */
 (function () {
   'use strict';
@@ -9,12 +9,14 @@
   const R = cfg.rules;
   const fmt = F.fmt;
   const $ = id => document.getElementById(id);
+  const pad2 = n => String(n).padStart(2, '0');
 
   const store = {
     get(k) { try { return localStorage.getItem('ffoe.' + k); } catch (_) { return null; } },
     set(k, v) { try { localStorage.setItem('ffoe.' + k, v); } catch (_) { /* private mode */ } },
   };
 
+  const savedWin = store.get('win');
   const S = {
     mode: F.feeds.kind(cfg) === 'none' ? 'replay' : 'live',
     playing: true,
@@ -23,14 +25,14 @@
     duration: cfg.run.durationS,
     runStartMs: Date.parse(cfg.run.start),
     sel: 0,
-    hoverT: null,
+    win: savedWin != null && /^(0|600|3600)$/.test(savedWin) ? Number(savedWin) : 3600, // seconds shown; 0 = all
     ackT: -Infinity,
     pods: [],
     events: [],
     csv: null,
     live: null,
-    camState: { link: 'none', msg: '' },
-    camPrev: { link: 'none', top: null },
+    power: true,
+    test: false,
     dirty: true,
     scrubbing: false,
     evSig: null,
@@ -84,7 +86,9 @@
         k, cfg: Object.assign({}, pc), label: 'Live',
         series: new F.Series(cfg, cfg.cloud.pushS), states: [], events: [], rateArr: [],
         live: true, prev: null, onset: {}, stale: false, meta: {}, ready: false, lastLoadT: undefined,
+        camPrev: { link: 'none', top: null },
       };
+      LP.cam = new F.live.FrameView(cfg, st => onCam(LP, st));
       S.live.pods[k] = LP;
       F.feeds.start(cfg, pc.id, {
         onStatus: (state, msg) => onLiveStatus(LP, state, msg),
@@ -114,11 +118,9 @@
     if (LP.meta.fruit) {
       const name = String(LP.meta.fruit);
       LP.cfg.fruit = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
-      LP.cfg.icon = name.toLowerCase();
-      buildTiles(); buildPodPick();
     }
+    if (LP.meta.frameUrl) LP.cam.show(LP.meta.frameUrl, LP.meta.frameT);
     if (LP.ready && LP.meta.loadT !== LP.lastLoadT) { applyLiveBaseline(LP); rebuildLive(LP); }
-    renderHeader();
     S.dirty = true;
   }
 
@@ -179,9 +181,28 @@
     S.dirty = true;
   }
 
-  /* ================= views ================= */
-  function camFlag() {
-    const c = S.camState;
+  function onCam(LP, c) {
+    if (S.mode === 'live') {
+      const top = c.preds && c.preds[0] ? c.preds[0].name : null;
+      if (c.link !== LP.camPrev.link) {
+        if (c.link === 'ok' && LP.camPrev.link === 'lost') logSys('INFO', 'Camera frames resumed', LP.cfg.id);
+        if (c.link === 'lost' && LP.camPrev.link === 'ok') logSys('CAUT', 'No new camera frames', LP.cfg.id);
+      }
+      if (top && top !== LP.camPrev.top) {
+        const p = c.preds[0];
+        const spoil = R.spoilageClasses.test(p.name) && p.p >= R.spoilageConfidence;
+        logSys(spoil ? 'WARN' : 'INFO', 'Camera classifier: ' + p.name + ' ' + (p.p * 100).toFixed(0) + '%', LP.cfg.id);
+      }
+      LP.camPrev = { link: c.link, top };
+    }
+    S.dirty = true;
+  }
+
+  /* ================= what each pod is doing ================= */
+  /** Camera flag for pod k: 'na' without a camera, 'caution' when frames stop, 'warning' on spoilage. */
+  function camFlag(k) {
+    const LP = S.mode === 'live' && S.live && S.live.pods[k];
+    const c = LP && LP.cam.state;
     if (!c || c.link === 'none') return 'na';
     if (c.link === 'lost') return 'caution';
     if (c.link === 'ok' && c.preds && c.preds[0] &&
@@ -190,6 +211,14 @@
   }
 
   function now() { return S.mode === 'live' ? liveNow() : S.simT; }
+
+  /** Wall-clock ms of series time t. */
+  function wallMs(t) {
+    if (S.mode === 'replay') return S.runStartMs + t * 1000;
+    const o = S.live && S.live.originMs;
+    return o != null ? o + t * 1000 : F.feeds.serverNow();
+  }
+  const gmtTime = ms => fmt.gmt(ms).slice(4); // HH:MM:SS
 
   function view(k) {
     const pc = cfg.pods[k];
@@ -203,49 +232,12 @@
     const i = P.series.indexAt(t);
     let st = i >= 0 ? P.states[i] : null;
     if (st) {
-      const ctx = {};
-      if (k === 0) ctx.cam = camFlag();
+      const ctx = { cam: camFlag(k) };
       if (S.mode === 'live') ctx.stale = t - P.series.lastT > R.staleFactor * P.series.nominalDt;
-      if (k === 0 || ctx.stale) st = F.rules.applyContext(Object.assign({}, st), ctx);
+      if (ctx.cam !== 'na' || ctx.stale) st = F.rules.applyContext(Object.assign({}, st), ctx);
     }
     return { pc: P.cfg || pc, P, i, st, now: t };
   }
-
-  function xRange(t) {
-    return S.mode === 'replay' ? [0, S.duration] : [0, Math.max(t, 600)];
-  }
-
-  /* ================= DOM build ================= */
-  function buildPodPick() {
-    const wrap = $('podPick');
-    wrap.innerHTML = '';
-    S.pickEls = cfg.pods.map((pc, k) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'pp';
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', String(k === S.sel));
-      b.setAttribute('aria-label', pc.fruit + ', ' + pc.id);
-      b.innerHTML = F.fruitIcon(pc) + '<span>' + pc.id + '</span>';
-      b.addEventListener('click', () => select(k));
-      wrap.appendChild(b);
-      return b;
-    });
-  }
-
-  function buildCharts() {
-    const onHover = t => { S.hoverT = t; S.dirty = true; };
-    S.ch = {
-      primary: new F.charts.StripChart($('cPrimary'), {
-        onHover, includeZero: true, minSpan: 80, nowLabel: true, markerLabels: true, xAxis: true,
-        label: 'Ethylene rise above baseline, temperature-corrected, ppb',
-      }),
-    };
-  }
-
-  /* ================= render ================= */
-  /** Inline fruit icon plus pod ID, used wherever a fruit would have been named. */
-  const who = pc => F.fruitIcon(pc) + ' ' + pc.id;
 
   /** 'wait' | 'soon' | 'ready' | 'now' | 'spoiled', or null when nothing is loaded. */
   function stageOf(v) {
@@ -258,164 +250,266 @@
   function eatOrder(views) {
     const score = v => (v.st.flags.CAM === 'warning' ? 9 : v.st.stage);
     const rate = v => (Number.isFinite(v.st.rate30) ? v.st.rate30 : -Infinity);
-    const ranked = views
-      .map((v, k) => ({ k, v }))
-      .filter(o => stageOf(o.v) != null)
-      .sort((a, b) => score(b.v) - score(a.v) || rate(b.v) - rate(a.v));
     const rank = {};
-    ranked.forEach((o, n) => { rank[o.k] = n + 1; });
-    return { rank, ranked };
+    views.map((v, k) => ({ k, v }))
+      .filter(o => stageOf(o.v) != null)
+      .sort((a, b) => score(b.v) - score(a.v) || rate(b.v) - rate(a.v))
+      .forEach((o, n) => { rank[o.k] = n + 1; });
+    return rank;
   }
 
   function ventState(v) {
-    if (v.offline || !v.st) return { key: 'na', word: 'No data', sub: '' };
+    if (v.offline || !v.st) return null;
     const st = v.st, pc = v.pc;
-    if (st.fan) {
-      const s = v.P.series;
-      let j = v.i;
-      while (j > 0 && s.fan[j - 1]) j--;
-      const left = Math.max(0, R.fanRunS - (st.t - s.t[j]));
-      return { key: 'on', word: 'Fan on', sub: 'Flushing ethylene, ' + Math.ceil(left) + ' s left' };
-    }
-    if (st.vent.advised && !pc.fan) return { key: 'need', word: 'Vent needed', sub: 'No fan fitted. Open the vent for 2 min' };
-    if (st.vent.advised) return { key: 'off', word: 'Sealed', sub: 'Ripening fast, fan runs again soon' };
-    if (!st.loaded) return { key: 'off', word: 'Sealed', sub: 'Waiting for produce' };
-    return { key: 'off', word: 'Sealed', sub: pc.fan ? 'Fan on standby' : 'No fan fitted' };
+    if (st.fan) return 'FAN ON';
+    if (st.vent.advised && !pc.fan) return 'VENT NEEDED';
+    return null;
   }
 
-  /** Things the crew must do that are not eating or venting. Empty most of the time, on purpose. */
-  function crewActions(views) {
-    const out = [];
-    if (S.mode === 'live' && S.live) {
-      const c = S.live.conn;
-      if (c === 'setup') out.push({ sev: 'CAUT', text: 'Live data not set up', sub: S.live.msg });
-      else if (c === 'offline') out.push({ sev: 'CAUT', text: 'No connection to the database', sub: 'Readings resume when the connection returns' });
-      else if (c === 'error') out.push({ sev: 'CAUT', text: 'Live data error: ' + S.live.msg, sub: '' });
-    }
-    views.forEach(v => {
-      if (v.offline || !v.st) return;
-      const f = v.st.flags, id = who(v.pc);
-      if (f.CAM === 'warning') out.push({ sev: 'WARN', text: 'Inspect ' + id, sub: 'Camera sees possible spoilage' });
-      if (f.DATA === 'warning') out.push({ sev: 'WARN', text: 'Check sensor ' + id, sub: 'Reading out of range' });
-      if (f.TEMP === 'warning' || f.TEMP === 'caution') out.push({ sev: f.TEMP === 'warning' ? 'WARN' : 'CAUT', text: 'Check temperature ' + id, sub: fmt.num(v.st.temp, 1) + ' °C, outside cabin range' });
-      if (f.DATA === 'caution') out.push({ sev: 'CAUT', text: id + ' stopped reporting', sub: 'Check the sensor cable or battery' });
-      if (f.RH === 'caution') out.push({ sev: 'CAUT', text: 'Wipe condensation ' + id, sub: 'Humidity ' + fmt.num(v.st.rh, 0) + ' %RH, mould risk' });
-      if (f.PWR === 'caution') out.push({ sev: 'CAUT', text: 'Charge ' + id, sub: 'Battery estimate under a day' });
-      if (f.CAM === 'caution') out.push({ sev: 'CAUT', text: 'Camera link lost ' + id, sub: 'Frames are not arriving' });
+  const ordinal = n => n + (n === 1 ? 'ST' : n === 2 ? 'ND' : n === 3 ? 'RD' : 'TH');
+
+  /* ================= panel build ================= */
+  const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+  const setHtml = (el, s) => { if (el._h !== s) { el._h = s; el.innerHTML = s; } };
+  const setAttr = (el, a, v) => { if (el.getAttribute(a) !== v) el.setAttribute(a, v); };
+
+  function buildLogs() {
+    const box = $('logs');
+    S.ch = {
+      eth: new F.charts.LogChart(box, { key: 'eth', name: 'ETHYLENE C2H4', unit: 'ppb', digitH: 50, aria: 'Ethylene' }),
+      temp: new F.charts.LogChart(box, { key: 'temp', name: 'TEMPERATURE', unit: '°C', digitH: 38, aria: 'Temperature' }),
+      rh: new F.charts.LogChart(box, { key: 'rh', name: 'HUMIDITY RH', unit: '%', digitH: 38, aria: 'Humidity' }),
+    };
+  }
+
+  function buildLamps() {
+    const box = $('lamps');
+    S.lampEls = {};
+    [['c2h4', 'C2H4'], ['trh', 'T/RH'], ['cam', 'CAM'], ['fan', 'FAN']].forEach(([key, label]) => {
+      const d = document.createElement('div');
+      d.className = 'lampx';
+      d.innerHTML = '<span class="lamp" aria-hidden="true"></span><span>' + label + '</span>';
+      box.appendChild(d);
+      S.lampEls[key] = { lamp: d.firstChild, wrap: d, label };
     });
-    return out;
   }
 
-  /*
-   * Crew view: one tile per pod, nothing else unless something needs a person.
-   * A tile shows the eat-order number, the fruit in its porthole and one readiness word.
-   * The fan line appears only while a fan runs or a pod with no fan needs venting.
-   */
-  function buildTiles() {
-    const wrap = $('tiles');
-    wrap.innerHTML = '';
-    S.tileEls = cfg.pods.map((pc, k) => {
+  function buildPodKeys() {
+    const box = $('podKeys');
+    box.innerHTML = '';
+    S.podEls = cfg.pods.map((pc, k) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'tile';
-      b.innerHTML =
-        '<span class="brackets" aria-hidden="true"></span>' +
-        '<div class="tile-in">' +
-        '<div class="tile-top"><span class="tile-pod">' + pc.id + '</span><span class="rank" data-f="rank"></span></div>' +
-        '<div class="tile-ico">' + F.fruitIcon(pc, { globe: true }) + '</div>' +
-        '<div class="stage-word" data-f="word"></div>' +
-        '<div class="tile-vent" data-f="ventRow"><i class="ph ph-fan" aria-hidden="true"></i><span data-f="vent"></span></div>' +
-        '</div>';
-      b.addEventListener('click', () => { if (b.dataset.offline !== '1') { select(k); setView('monitor'); } });
-      const f = {};
-      b.querySelectorAll('[data-f]').forEach(e => { f[e.dataset.f] = e; });
-      wrap.appendChild(b);
-      return { b, f };
+      b.className = 'pb pod';
+      b.setAttribute('role', 'tab');
+      b.innerHTML = '<span class="lamp" aria-hidden="true"></span><span>' + pad2(k + 1) + '</span>';
+      b.addEventListener('click', () => select(k));
+      box.appendChild(b);
+      return b;
     });
   }
 
-  const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
-  // Compare with what we last wrote, not innerHTML: the browser re-serialises SVG differently.
-  const setHtml = (el, s) => { if (el._h !== s) { el._h = s; el.innerHTML = s; } };
+  /* ================= render ================= */
+  /** Time window [t0, t1] on the series clock, and the three axis labels under each log. */
+  function windowOf(P, t) {
+    if (S.win > 0) {
+      const lab = s => (s >= 3600 ? s / 3600 + ' H' : s / 60 + ' MIN');
+      return { x: [t - S.win, t], axis: ['-' + lab(S.win), '-' + (S.win / 2 >= 3600 ? lab(S.win / 2) : S.win / 120 + (S.win >= 3600 ? ' MIN' : '')), 'NOW'] };
+    }
+    const t0 = S.mode === 'replay' ? 0 : (P && P.series.length ? P.series.t[0] : 0);
+    const t1 = S.mode === 'replay' ? S.duration : Math.max(t, t0 + 600);
+    const atNow = t >= t1 - 1;
+    return { x: [t0, t1], axis: [fmt.metShort(t0), fmt.metShort((t0 + t1) / 2), atNow ? 'NOW' : fmt.metShort(t1)] };
+  }
 
-  function renderCrew(views, ranked, rank) {
-    views.forEach((v, k) => {
-      const { b, f } = S.tileEls[k];
+  function clipIntervals(P, iEnd, t) {
+    if (P.live) return F.rules.intervals(P.series, P.states, iEnd, P.cfg.fan);
+    const clip = list => list.filter(([a]) => a <= t).map(([a, b]) => [a, Math.min(b, t)]);
+    return { on: clip(P.iv.on), adv: clip(P.iv.adv) };
+  }
+
+  function liveEmptyMsg(v) {
+    if (v.noSensor) return 'NO SENSOR ON THIS POD';
+    if (S.mode !== 'live' || !S.live) return 'WAITING FOR DATA';
+    if (S.live.conn === 'setup') return 'LIVE DATA NOT SET UP · SEE SETUP.MD';
+    if (S.live.conn === 'connecting') return 'CONNECTING';
+    if (S.live.conn === 'offline' || S.live.conn === 'error') return 'NO CONNECTION';
+    return 'WAITING FOR THE FIRST READING';
+  }
+
+  const padTo = (s, w) => (s.length < w ? ' '.repeat(w - s.length) + s : s);
+
+  /** The three live logs. Returns the colours used, for the lamps. */
+  function renderLogs(v) {
+    const C = S.ch;
+    const t = v.now;
+    const w = windowOf(v.P, t);
+    Object.values(C).forEach(c => c.axis(w.axis[0], w.axis[1], w.axis[2]));
+
+    if (S.test) {
+      C.eth.readout('8888', 'green', 'Lamp test'); C.temp.readout('88.8', 'green', 'Lamp test'); C.rh.readout('88.8', 'green', 'Lamp test');
+    }
+    if (v.offline || !v.P || !v.P.series.length || !v.st) {
+      const msg = liveEmptyMsg(v);
+      if (!S.test) { C.eth.readout('----', 'off', 'Ethylene, no data'); C.temp.readout('--.-', 'off', 'Temperature, no data'); C.rh.readout('--.-', 'off', 'Humidity, no data'); }
+      const word = v.noSensor ? 'NO SENSOR' : 'NO SIGNAL';
+      C.eth.text(word, 'MIN -- · MAX --'); C.temp.text('BAND ' + R.tempMinC + ' TO ' + R.tempMaxC, 'MIN -- · MAX --'); C.rh.text('LIMIT ' + R.rhCautionPct, 'MIN -- · MAX --');
+      Object.values(C).forEach((c, n) => c.plot({ x: w.x, iEnd: -1, msg: n === 0 ? msg : '' }));
+      return { eth: 'off', temp: 'off', rh: 'off' };
+    }
+
+    const P = v.P, s = P.series, st = v.st, f = st.flags;
+    const iEnd = s.indexAt(t);
+    const fans = clipIntervals(P, iEnd, t).on;
+    const loadT = s.loadT;
+    const common = { t: s.t, iEnd, x: w.x, fans, loadT };
+
+    const ethC = f.DATA === 'warning' ? 'red' : (f.C2H4 === 'caution' || st.delta >= R.ventDeltaPpb) ? 'amber' : 'green';
+    const tempC = f.TEMP === 'warning' ? 'red' : f.TEMP === 'caution' ? 'amber' : 'green';
+    const rhC = !Number.isFinite(st.rh) ? 'off' : f.RH === 'caution' ? 'amber' : 'green';
+
+    const e = C.eth.plot(Object.assign({ y: s.delta, minSpan: 80, dec: 0, color: ethC === 'off' ? 'green' : ethC, limits: [R.ventDeltaPpb, R.deltaCautionPpb] }, common));
+    const tp = C.temp.plot(Object.assign({ y: s.temp, minSpan: 0.6, dec: 1, color: tempC, limits: [R.tempMinC, R.tempMaxC] }, common));
+    const rh = C.rh.plot(Object.assign({ y: s.rh, minSpan: 2.5, dec: 1, color: rhC === 'off' ? 'green' : rhC, limits: [R.rhCautionPct] }, common));
+
+    if (!S.test) {
+      const d = Math.max(-999, Math.min(9999, Math.round(st.delta)));
+      C.eth.readout(padTo(String(d), 4), ethC, 'Ethylene rise ' + d + ' ppb');
+      C.temp.readout(padTo(fmt.num(st.temp, 1), 4), tempC, 'Temperature ' + fmt.num(st.temp, 1) + ' C');
+      C.rh.readout(Number.isFinite(st.rh) ? padTo(st.rh.toFixed(1), 4) : '--.-', rhC, Number.isFinite(st.rh) ? 'Humidity ' + st.rh.toFixed(1) + ' percent' : 'Humidity, no data');
+    }
+    const mm = (r, d) => 'MIN ' + fmt.num(r.min, d) + ' · MAX ' + fmt.num(r.max, d);
+    C.eth.text(st.loaded ? 'RISE · RATE ' + (Number.isFinite(st.rate30) ? fmt.signed(st.rate30) + ' PPB/H' : '--') : 'BASELINE · NOT LOADED', mm(e, 0));
+    C.temp.text('BAND ' + R.tempMinC + ' TO ' + R.tempMaxC, mm(tp, 1));
+    C.rh.text('LIMIT ' + R.rhCautionPct, mm(rh, 1));
+    return { eth: ethC, temp: tempC, rh: rhC };
+  }
+
+  function renderStatus(v, rank) {
+    const k = S.sel;
+    let s = 'POD ' + pad2(k + 1) + ' · ' + String(v.pc.fruit || '').toUpperCase();
+    if (v.noSensor) s += ' · NO SENSOR';
+    else if (v.offline) s += ' · NO SIGNAL';
+    else if (v.st) {
       const stage = stageOf(v);
+      s += ' · ' + (stage === 'spoiled' ? 'CHECK' : !v.st.loaded ? 'EMPTY' : cfg.eat.stages[v.st.stage].word.toUpperCase());
       const vs = ventState(v);
-      let word;
-      if (v.noSensor) word = 'No sensor';
-      else if (v.offline) word = 'No signal';
-      else if (!v.st) word = 'No data';
-      else if (!v.st.loaded) word = 'Empty';
-      else if (stage === 'spoiled') word = 'Check';
-      else word = cfg.eat.stages[v.st.stage].word;
+      if (vs) s += ' · ' + vs;
+      if (rank[k]) s += ' · EAT ORDER ' + rank[k];
+    }
+    setText($('stPod'), s);
+    setText($('clk'), 'GMT ' + fmt.gmt(S.mode === 'live' ? F.feeds.serverNow() : S.runStartMs + S.simT * 1000));
+    setText($('stRate'), (S.mode === 'live' ? cfg.cloud.pushS : cfg.run.sampleS) + ' S AVG');
+  }
 
-      b.dataset.offline = v.offline ? '1' : '0';
-      b.dataset.stage = stage || 'none';
-      b.dataset.first = rank[k] === 1 ? '1' : '0';
-      setText(f.word, word);
-      setText(f.rank, rank[k] ? String(rank[k]) : '');
+  function renderPlates() {
+    let html;
+    if (S.mode === 'replay') {
+      html = '<span><span class="c-red">SIM</span> UNIT · NOT FLIGHT</span>';
+    } else {
+      const L = S.live;
+      const pods = Object.values(L.pods);
+      const last = pods.reduce((m, LP) => Math.max(m, LP.series.length ? LP.series.lastT : -Infinity), -Infinity);
+      const age = liveNow() - last;
+      const practice = F.feeds.kind(cfg) === 'practice';
+      let word, cls, tail;
+      if (L.conn === 'setup') { word = 'NOT SET UP'; cls = 'c-red'; tail = 'SEE SETUP.MD'; }
+      else if (L.conn === 'offline' || L.conn === 'error') { word = 'OFFLINE'; cls = 'c-red'; tail = 'NO DATABASE LINK'; }
+      else if (!Number.isFinite(last)) { word = L.conn === 'connecting' ? 'CONNECTING' : 'NO SIGNAL'; cls = 'c-red'; tail = 'BRIDGE NOT SENDING'; }
+      else if (age > R.staleFactor * cfg.cloud.pushS) { word = 'STALE'; cls = 'c-amber'; tail = 'LAST READING ' + fmt.dur(age).toUpperCase(); }
+      else { word = practice ? 'PRACTICE' : 'LIVE'; cls = practice ? 'c-amber' : 'c-green'; tail = 'LAST READING ' + fmt.dur(Math.max(0, age)).toUpperCase(); }
+      html = '<span><span class="' + cls + '">' + word + '</span> UNIT · ' + tail + '</span>';
+    }
+    setHtml($('unitMode'), html);
+    const LP = S.mode === 'live' && S.live && S.live.pods[S.sel];
+    setText($('unitSensor'), cfg.sensor.model + (LP && LP.meta.serial ? ' · SN ' + LP.meta.serial : ''));
+  }
 
-      // Fan line only when something is happening
-      const show = vs.key === 'on' || vs.key === 'need';
-      b.dataset.vent = show ? vs.key : 'off';
-      setText(f.vent, vs.key === 'on' ? 'Venting' : vs.key === 'need' ? 'Open vent' : '');
+  function renderCam() {
+    const k = S.sel;
+    const LP = S.mode === 'live' && S.live ? S.live.pods[k] : null;
+    const c = LP ? LP.cam.state : null;
+    const hasPhoto = !!(c && c.photo) && !S.test;
+    const s = !c || c.link === 'none' ? 'off' : c.link === 'lost' ? 'stale' : 'live';
+    setText($('camName'), 'CAM ' + pad2(k + 1));
+    setAttr($('camLink'), 'data-s', S.test ? 'live' : s);
+    setText($('camLinkTx'), S.test ? 'LIVE' : s === 'live' ? 'LIVE' : s === 'stale' ? 'STALE' : 'OFF');
+    setAttr($('camLamp'), 'data-c', S.test || s === 'live' ? 'green' : s === 'stale' ? 'amber' : '');
+    setAttr($('cam'), 'data-s', s);
 
-      const label = v.pc.fruit + ', ' + v.pc.id + '. ' + word +
-        (rank[k] ? '. Eat ' + ordinal(rank[k]) : '') + (show ? '. ' + vs.word : '') + '. Open details';
-      if (b._label !== label) { b._label = label; b.setAttribute('aria-label', label); }
+    let img = $('camImg');
+    if (hasPhoto && !img) {
+      // created only once a real frame exists, so there is never an empty image box
+      img = document.createElement('img');
+      img.id = 'camImg';
+      $('camImgBox').appendChild(img);
+    }
+    if (img) {
+      img.hidden = !hasPhoto;
+      if (hasPhoto && img.src !== c.photo) {
+        img.src = c.photo;
+        img.alt = 'Newest camera frame from ' + cfg.pods[k].id + ', taken ' + fmt.local(c.frameMs);
+      }
+    }
+    let empty = '';
+    if (!hasPhoto && !S.test) {
+      empty = S.mode !== 'live' ? 'SIM · NO CAMERA FEED. SET SOURCE TO LIVE'
+        : !LP ? 'NO CAMERA ON THIS POD'
+        : 'NO FRAMES YET. START THE BRIDGE WITH THE CAMERA IP (SEE SETUP.MD)';
+    }
+    setText($('camEmpty'), empty);
+
+    let tl = '', tr = '', bl = '', br = '', brC = '';
+    if (hasPhoto) {
+      const top = c.preds && c.preds[0];
+      const age = Math.max(0, (Date.now() - c.frameMs) / 1000);
+      tl = 'GMT ' + fmt.gmt(c.frameMs);
+      tr = top ? top.name.toUpperCase() + ' ' + Math.round(top.p * 100) + '%' : '';
+      bl = c.w + '×' + c.h;
+      br = s === 'stale' ? 'NO NEW FRAMES · ' + fmt.dur(age).toUpperCase() : 'FRAME ' + fmt.dur(age).toUpperCase() + ' AGO';
+      brC = s === 'stale' ? 'var(--amber)' : '';
+    } else if (S.mode === 'replay') {
+      tl = 'GMT ' + fmt.gmt(S.runStartMs + S.simT * 1000);
+      br = 'SIM FRAME'; brC = 'var(--red)';
+    }
+    setText($('camTl'), tl); setText($('camTr'), tr); setText($('camBl'), bl); setText($('camBr'), br);
+    if ($('camBr').style.color !== brC) $('camBr').style.color = brC;
+    return S.test ? 'green' : s === 'live' ? 'green' : s === 'stale' ? 'amber' : '';
+  }
+
+  function renderLamps(v, cols, camC) {
+    const L = S.lampEls;
+    const worst = (a, b) => (a === 'red' || b === 'red' ? 'red' : a === 'amber' || b === 'amber' ? 'amber' : a === 'green' || b === 'green' ? 'green' : '');
+    let c2h4 = cols.eth === 'off' ? '' : cols.eth;
+    let trh = worst(cols.temp === 'off' ? '' : cols.temp, cols.rh === 'off' ? '' : cols.rh);
+    const vs = ventState(v);
+    let fan = vs === 'FAN ON' ? 'blue' : vs === 'VENT NEEDED' ? 'amber' : '';
+    let cam = camC;
+    if (S.test) { c2h4 = trh = cam = 'green'; fan = 'blue'; }
+    setAttr(L.c2h4.lamp, 'data-c', c2h4);
+    setAttr(L.trh.lamp, 'data-c', trh);
+    setAttr(L.cam.lamp, 'data-c', cam);
+    setAttr(L.fan.lamp, 'data-c', fan);
+    const word = c => (c === 'green' ? 'normal' : c === 'amber' ? 'caution' : c === 'red' ? 'warning' : c === 'blue' ? 'on' : 'off');
+    setAttr(L.c2h4.wrap, 'aria-label', 'Ethylene lamp ' + word(c2h4));
+    setAttr(L.trh.wrap, 'aria-label', 'Temperature and humidity lamp ' + word(trh));
+    setAttr(L.cam.wrap, 'aria-label', 'Camera lamp ' + word(cam));
+    setAttr(L.fan.wrap, 'aria-label', 'Fan lamp ' + (fan === 'amber' ? 'vent needed' : word(fan)));
+  }
+
+  function renderPodKeys(views, rank) {
+    const lampOf = { wait: '', soon: 'dim', ready: 'green', now: 'amber', spoiled: 'red' };
+    views.forEach((v, k) => {
+      const b = S.podEls[k];
+      const stage = stageOf(v);
+      setAttr(b, 'aria-selected', String(k === S.sel));
+      setAttr(b.firstChild, 'data-c', S.test ? 'green' : (stage ? lampOf[stage] : ''));
+      const word = v.noSensor ? 'No sensor' : v.offline ? 'No signal' : !v.st ? 'No data' : !v.st.loaded ? 'Empty'
+        : stage === 'spoiled' ? 'Check' : cfg.eat.stages[v.st.stage].word;
+      const label = 'POD ' + pad2(k + 1) + ', ' + v.pc.fruit + ': ' + word + (rank[k] ? ', eat ' + ordinal(rank[k]).toLowerCase() : '');
+      setAttr(b, 'aria-label', label);
+      setAttr(b, 'title', label);
     });
-
-    // One line per thing the crew must do; hidden when there is nothing.
-    const acts = crewActions(views);
-    const sig = acts.map(a => a.sev + a.text).join('|');
-    if (sig !== S.actSig) {
-      S.actSig = sig;
-      const ul = $('actions');
-      ul.textContent = '';
-      ul.hidden = !acts.length;
-      acts.slice(0, 3).forEach(a => {
-        const li = document.createElement('li');
-        li.className = 'notice';
-        li.dataset.sev = a.sev;
-        const sv = document.createElement('span'); sv.className = 'sev sev-' + a.sev; sv.textContent = a.sev;
-        const tx = document.createElement('span'); tx.innerHTML = a.text;
-        li.append(sv, tx);
-        ul.appendChild(li);
-      });
-    }
-  }
-
-  const ordinal = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
-
-  function setView(v) {
-    S.view = v;
-    store.set('view', v);
-    $('console').dataset.view = v;
-    $('crewView').hidden = v !== 'crew';
-    $('monitorView').hidden = v !== 'monitor';
-    $('viewTabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
-    S.evSig = null;
-    S.dirty = true;
-  }
-
-  function renderMaster(events) {
-    let lit = '';
-    for (let n = events.length - 1; n >= 0; n--) {
-      const e = events[n];
-      if (e.t <= S.ackT) break;
-      if (e.sev === 'WARN') { lit = 'warning'; break; }
-      if (e.sev === 'CAUT') lit = 'caution';
-    }
-    if (camFlag() === 'warning' && S.camState.lastMs > S.ackWall) lit = 'warning';
-    const m = $('btnMaster');
-    if ((m.dataset.lit || '') !== lit) {
-      m.dataset.lit = lit;
-      m.dataset.flash = lit ? '1' : '0';
-      m.textContent = lit === 'warning' ? 'Master warning' : 'Master caution';
-      m.setAttribute('aria-label', lit ? 'Master ' + lit + ', press to acknowledge' : 'Master caution, no new alerts');
-    }
   }
 
   function currentEvents() {
@@ -432,6 +526,7 @@
     const id = cfg.pods[S.sel].id;
     const list = all.filter(e => e.pod === id);
     const sig = S.mode + ':' + id + ':' + list.length + ':' + S.runStartMs;
+    setText($('evPod'), 'POD ' + pad2(S.sel + 1));
     if (sig === S.evSig) return;
     S.evSig = sig;
     const ol = $('evList');
@@ -439,159 +534,71 @@
     if (!list.length) {
       const li = document.createElement('li');
       li.className = 'ev-empty';
-      li.textContent = S.mode === 'live' && S.sel === 0
-        ? 'No events yet. Connect the DGS2, wait a minute, then press the flag when the produce goes in.'
-        : 'No events yet.';
+      li.textContent = S.mode === 'live' && S.sel === 0 ? 'NO EVENTS YET. TYPE L IN THE BRIDGE WHEN THE PRODUCE GOES IN.' : 'NO EVENTS YET.';
       ol.appendChild(li);
       return;
     }
-    const frag = document.createDocumentFragment();
-    for (let n = list.length - 1, c = 0; n >= 0 && c < 60; n--, c++) {
+    for (let n = list.length - 1, c = 0; n >= 0 && c < 8; n--, c++) {
       const e = list[n];
       const li = document.createElement('li');
       li.className = 'ev';
       li.dataset.sev = e.sev;
-      const tm = document.createElement('span'); tm.className = 'tm'; tm.textContent = fmt.metShort(e.t);
-      const tx = document.createElement('span'); tx.className = 'tx'; tx.textContent = e.text;
+      const tm = document.createElement('span'); tm.className = 'tm'; tm.textContent = gmtTime(wallMs(e.t));
+      const tx = document.createElement('span'); tx.className = 'tx2'; tx.textContent = e.text.toUpperCase(); tx.title = e.text;
       li.append(tm, tx);
-      frag.appendChild(li);
+      ol.appendChild(li);
     }
-    ol.appendChild(frag);
+    fitEvents();
   }
 
-  /** The three numbers that matter, at the crosshair or now. */
-  function renderNums(v, k) {
-    if (v.offline || !v.P || k < 0) {
-      setText($('numRise'), 'N/A'); setText($('numRate'), 'N/A'); setText($('numFan'), v.noSensor ? 'NO SENSOR' : v.offline ? 'NO SIGNAL' : 'N/A'); setText($('numAt'), '');
-      return;
-    }
-    const st = v.P.states[k];
-    setText($('numRise'), fmt.signed(st.delta));
-    setText($('numRate'), st.loaded && Number.isFinite(st.rate30) ? fmt.signed(st.rate30) : 'N/A');
-    setText($('numFan'), st.fan ? 'ON' : !v.pc.fan ? 'NONE' : 'OFF');
-    setText($('numAt'), S.hoverT != null ? fmt.met(st.t) : '');
+  /** Shows only the events that fit whole, so no line is cut off at the edge of the screen. */
+  function fitEvents() {
+    const ol = $('evList');
+    const h = ol.clientHeight;
+    [...ol.children].forEach(li => { li.hidden = false; });
+    [...ol.children].forEach(li => { if (li.offsetTop - ol.offsetTop + li.offsetHeight > h + 1) li.hidden = true; });
   }
 
-  function clipIntervals(P, iEnd, t) {
-    if (P.live) return F.rules.intervals(P.series, P.states, iEnd, P.cfg.fan);
-    const clip = list => list.filter(([a]) => a <= t).map(([a, b]) => [a, Math.min(b, t)]);
-    return { on: clip(P.iv.on), adv: clip(P.iv.adv) };
-  }
-
-  function liveEmptyMsg() {
-    if (S.mode !== 'live' || !S.live) return 'WAITING FOR DATA';
-    if (S.live.conn === 'setup') return 'LIVE DATA NOT SET UP, SEE SETUP.MD';
-    if (S.live.conn === 'connecting') return 'CONNECTING';
-    if (S.live.conn === 'offline' || S.live.conn === 'error') return 'NO CONNECTION';
-    return 'WAITING FOR THE FIRST READING';
-  }
-
-  function drawCharts(v) {
-    const c = S.ch.primary;
-    if (v.offline || !v.P || v.P.series.length === 0) {
-      c.set({ x: xRange(v.now), now: v.now, t: [], iEnd: -1, series: [], empty: v.noSensor ? 'NO SENSOR ON THIS POD' : liveEmptyMsg() });
-      c.draw();
-      return -1;
+  function renderMaster(events) {
+    let lit = '';
+    for (let n = events.length - 1; n >= 0; n--) {
+      const e = events[n];
+      if (e.t <= S.ackT) break;
+      if (e.sev === 'WARN') { lit = 'warning'; break; }
+      if (e.sev === 'CAUT') lit = 'caution';
     }
-    const P = v.P, s = P.series, t = v.now;
-    const iEnd = s.indexAt(t);
-    const hi = S.hoverT != null ? s.indexAt(Math.min(S.hoverT, t)) : null;
-    const iv = clipIntervals(P, iEnd, t);
-    c.set({
-      x: xRange(t), now: t, t: s.t, iEnd, hoverT: S.hoverT, hoverI: hi,
-      markers: s.loadT != null ? [{ t: s.loadT, label: 'LOAD' }] : [],
-      series: [{ y: s.delta, color: 'data', width: 2 }],
-      shade: iv.on,
-      thresholds: [
-        { v: R.ventDeltaPpb, label: 'VENT ' + R.ventDeltaPpb, color: 'advisory', include: true },
-        { v: R.deltaCautionPpb, label: 'CAUTION ' + R.deltaCautionPpb, color: 'caution', include: true },
-      ],
-    });
-    c.draw();
-    return hi != null && hi >= 0 ? hi : iEnd;
-  }
-
-  function renderCam() {
-    const c = S.camState;
-    $('camPanel').hidden = !(S.mode === 'live' && S.sel === 0);
-    const hasPhoto = !!c.photo;
-    let img = $('camImg');
-    if (hasPhoto && !img) {
-      // created only once a real frame exists, so there is never an empty image box
-      img = document.createElement('img');
-      img.id = 'camImg';
-      img.alt = 'Latest frame from the XIAO camera in POD-1';
-      $('camMsg').after(img);
-    }
-    if (img) img.hidden = !hasPhoto;
-    $('camMsg').hidden = hasPhoto;
-    if (hasPhoto && img.src !== c.photo) img.src = c.photo;
-    if (!hasPhoto) $('camMsg').textContent = c.link === 'connecting' ? 'Connecting' : 'No camera';
-    let meta = c.msg || '';
-    if (c.link === 'ok') {
-      const top = c.preds && c.preds[0];
-      meta = (top ? top.name + ' ' + Math.round(top.p * 100) + '%, ' : '') + fmt.local(c.lastMs) + (c.msg ? '. ' + c.msg : '');
-    }
-    $('camMeta').textContent = meta;
-    $('btnCam').textContent = cam.running ? 'Stop' : 'Connect';
-  }
-
-  function camEvents(c) {
-    if (!S.live || S.mode !== 'live') { S.camPrev = { link: c.link, top: null }; return; }
-    const top = c.preds && c.preds[0] ? c.preds[0].name : null;
-    if (c.link !== S.camPrev.link) {
-      if (c.link === 'ok') logSys('INFO', 'Camera downlink up');
-      if (c.link === 'lost') logSys('CAUT', 'Camera link lost');
-    }
-    if (top && top !== S.camPrev.top) {
-      const p = c.preds[0];
-      const spoil = R.spoilageClasses.test(p.name) && p.p >= R.spoilageConfidence;
-      logSys(spoil ? 'WARN' : 'INFO', 'Camera classifier: ' + p.name + ' ' + (p.p * 100).toFixed(0) + '%');
-    }
-    S.camPrev = { link: c.link, top };
-  }
-
-  /** Top-bar word: is what you see live? */
-  function renderLink() {
-    const el = $('link');
-    let s = 'demo', txt = 'Demo';
     if (S.mode === 'live' && S.live) {
-      const pods = Object.values(S.live.pods);
-      const last = pods.reduce((m, LP) => Math.max(m, LP.series.length ? LP.series.lastT : -Infinity), -Infinity);
-      const age = liveNow() - last;
-      if (S.live.conn === 'setup') { s = 'off'; txt = 'Not set up'; }
-      else if (S.live.conn === 'offline' || S.live.conn === 'error') { s = 'off'; txt = 'Offline'; }
-      else if (!Number.isFinite(last)) { s = 'off'; txt = S.live.conn === 'connecting' ? 'Connecting' : 'No signal'; }
-      else if (age > R.staleFactor * cfg.cloud.pushS) { s = 'stale'; txt = 'Stale'; }
-      else { s = 'live'; txt = F.feeds.kind(cfg) === 'practice' ? 'Practice' : 'Live'; }
-      const ls = $('liveState');
-      setText(ls, Number.isFinite(last) ? 'Last reading ' + fmt.dur(Math.max(0, age)) + ' ago' : S.live.msg);
+      Object.values(S.live.pods).forEach(LP => {
+        if (camFlag(LP.k) === 'warning' && LP.cam.state.frameMs > S.ackWall) lit = 'warning';
+      });
     }
-    el.dataset.s = s;
-    setText(el, txt);
+    if (S.test) lit = 'caution';
+    const m = $('btnMaster');
+    if ((m.dataset.lit || '') !== lit) {
+      m.dataset.lit = lit;
+      m.dataset.flash = lit && !S.test ? '1' : '0';
+      m.innerHTML = lit === 'warning' ? 'MASTER<br>WARNING' : 'MASTER<br>CAUTION';
+      m.setAttribute('aria-label', lit && !S.test ? 'Master ' + lit + ', press to acknowledge' : 'Master caution, no new alerts');
+    }
   }
 
-  function renderClocks(t) {
-    setText($('clkMet'), fmt.met(t));
-  }
-
-  function renderHeader() {
-    if (S.mode === 'replay') {
-      $('sbSource').textContent = S.csv
-        ? 'POD-1 ' + S.csv.name + ', others simulated'
-        : 'POD-1 Experiment 3 (rebuilt), others simulated';
-    } else {
-      $('sbSource').textContent = 'POD-1 live DGS2, others not connected';
-    }
+  function renderReplay() {
+    const hide = S.mode !== 'replay';
+    if ($('replay').hidden !== hide) { $('replay').hidden = hide; fitEvents(); }
+    if (S.mode !== 'replay') return;
+    setText($('replayT'), fmt.met(S.simT));
+    setText($('replayName'), S.csv ? S.csv.name.replace(/\.(csv|txt)$/i, '').toUpperCase().slice(0, 18) : 'EXP-03');
+    if (!S.scrubbing) $('scrub').value = String(Math.round(S.simT));
   }
 
   function updateUI() {
     const views = cfg.pods.map((_, k) => view(k));
     const v = views[S.sel];
-    const { rank, ranked } = eatOrder(views);
+    const rank = eatOrder(views);
 
     if (S.mode === 'live' && S.live) {
       Object.values(S.live.pods).forEach(LP => {
+        LP.cam.check(Date.now());
         const stale = LP.series.length > 0 && liveNow() - LP.series.lastT > R.staleFactor * LP.series.nominalDt;
         if (stale !== LP.stale) {
           LP.stale = stale;
@@ -599,33 +606,30 @@
         }
       });
     }
-    renderLink();
 
     const events = currentEvents();
-    if (S.view === 'crew') {
-      renderCrew(views, ranked, rank);
-    } else {
-      renderEvents(events);
-      renderNums(v, drawCharts(v));
-    }
+    renderPlates();
+    renderStatus(v, rank);
+    const cols = renderLogs(v);
+    const camC = renderCam();
+    renderLamps(v, cols, camC);
+    renderPodKeys(views, rank);
+    renderEvents(events);
     renderMaster(events);
-    renderClocks(now());
-    if (S.mode === 'replay' && !S.scrubbing) $('scrub').value = String(Math.round(S.simT));
+    renderReplay();
   }
 
   /* ================= interaction ================= */
   function select(k) {
     S.sel = k;
-    S.pickEls.forEach((b, n) => b.setAttribute('aria-selected', String(n === k)));
     S.evSig = null;
-    renderCam();
     S.dirty = true;
   }
 
   function syncPlay() {
     const b = $('btnPlay');
-    b.innerHTML = S.playing ? '<i class="ph ph-pause" aria-hidden="true"></i>' : '<i class="ph ph-play" aria-hidden="true"></i>';
-    b.setAttribute('aria-label', S.playing ? 'Pause replay' : 'Play replay');
+    b.textContent = S.playing ? 'HOLD' : 'RUN';
+    b.setAttribute('aria-label', S.playing ? 'Hold replay' : 'Run replay');
   }
 
   function setPressed(groupId, attr, value) {
@@ -637,21 +641,43 @@
     S.mode = m;
     if (m === 'live') initLive();
     setPressed('modeSeg', 'mode', m);
-    $('replayBar').hidden = m !== 'replay';
-    $('liveBar').hidden = m !== 'live';
-    $('btnMark').hidden = m !== 'replay';
     S.ackT = now();
     S.ackWall = Date.now();
     S.evSig = null;
     S.runStartMs = m === 'live' ? (S.live.originMs || Date.now()) : (S.csv && S.csv.startMs ? S.csv.startMs : Date.parse(cfg.run.start));
-    buildTiles(); buildPodPick(); select(S.sel);
-    renderHeader();
-    renderCam();
+    S.dirty = true;
+  }
+
+  function setWin(w) {
+    S.win = w;
+    store.set('win', String(w));
+    setPressed('winSeg', 'win', w);
+    S.dirty = true;
+  }
+
+  function lampTest() {
+    if (!S.power) return;
+    clearTimeout(lampTest.t);
+    S.test = true; S.dirty = true;
+    lampTest.t = setTimeout(() => { S.test = false; S.dirty = true; }, 1200);
+  }
+
+  function setPower(on) {
+    S.power = on;
+    clearTimeout(lampTest.t); S.test = false;
+    $('stage').classList.toggle('off', !on);
+    const b = $('btnPower');
+    b.setAttribute('aria-checked', String(on));
+    $('rkLed').dataset.c = on ? 'green' : '';
+    $('onTx').className = on ? 'on' : '';
+    $('offTx').className = on ? '' : 'on';
+    if (on) lampTest();
     S.dirty = true;
   }
 
   function notice(text) {
-    const el = $('sbNote');
+    let el = $('note');
+    if (!el) { el = document.createElement('p'); el.id = 'note'; el.className = 'note'; el.setAttribute('role', 'status'); $('stage').appendChild(el); }
     el.textContent = text;
     clearTimeout(notice.t);
     notice.t = setTimeout(() => { el.textContent = ''; }, 9000);
@@ -661,13 +687,13 @@
     if (S.mode === 'replay') {
       const P = S.pods[S.sel];
       const t = S.simT;
-      if (!P.series.setBaseline(t - 120, t - 2, t)) { notice('Need readings before this point to set a baseline'); return; }
+      if (!P.series.setBaseline(t - 120, t - 2, t)) { notice('NEED READINGS BEFORE THIS POINT TO SET A BASELINE'); return; }
       Object.assign(P, makePod(P.cfg, P.series, P.label));
       mergeEvents();
       S.evSig = null;
-      notice(P.cfg.id + ': load marked at ' + fmt.met(t) + ', baseline from the two minutes before');
+      notice(P.cfg.id + ' LOAD MARKED AT ' + fmt.met(t));
     } else {
-      notice('In live mode, mark the load on the sensor laptop: type l and press Enter in the bridge window');
+      notice('IN LIVE MODE, MARK THE LOAD IN THE BRIDGE: TYPE L AND PRESS ENTER');
     }
     S.dirty = true;
   }
@@ -680,23 +706,15 @@
       if (S.mode !== 'replay') setMode('replay');
       initReplay(parsed);
       S.playing = false; syncPlay();
-      renderHeader();
-      notice('Loaded ' + file.name + ': ' + parsed.rows + ' rows, ' + fmt.dur(parsed.durationS) + '. Scrub to the load and press Mark load');
+      notice('LOADED ' + file.name.toUpperCase() + ' · ' + parsed.rows + ' ROWS. SCRUB TO THE LOAD AND PRESS M');
     } catch (e) {
-      notice('CSV not loaded: ' + e.message);
+      notice('CSV NOT LOADED: ' + e.message);
     }
   }
 
-  const cam = new F.live.Camera(cfg, st => {
-    S.camState = Object.assign({}, st);
-    camEvents(st);
-    renderCam();
-    S.dirty = true;
-  });
-
   function bind() {
     $('modeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
-    $('viewTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.view); });
+    $('winSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setWin(Number(b.dataset.win)); });
     $('speedSeg').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       S.speed = Number(b.dataset.speed); setPressed('speedSeg', 'speed', S.speed);
@@ -709,19 +727,9 @@
     scrub.addEventListener('pointerdown', () => { S.scrubbing = true; });
     scrub.addEventListener('pointerup', () => { S.scrubbing = false; });
     scrub.addEventListener('input', () => { S.simT = Number(scrub.value); S.ackT = S.simT; S.dirty = true; });
-    $('csvInput').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadCsvFile(f); e.target.value = ''; });
-    $('btnMark').addEventListener('click', markLoad);
     $('btnMaster').addEventListener('click', () => { S.ackT = now(); S.ackWall = Date.now(); S.dirty = true; });
-    $('camIp').value = store.get('camIp') || cfg.camera.ip;
-    $('camForm').addEventListener('submit', e => {
-      e.preventDefault();
-      if (cam.running) { cam.stop(); renderCam(); return; }
-      const ip = $('camIp').value.trim();
-      if (!ip) { $('camMeta').textContent = 'Enter the camera IP from Serial Monitor.'; return; }
-      store.set('camIp', ip);
-      cam.start({ ip, intervalS: cfg.camera.intervalS, classify: !!cfg.camera.modelUrl, modelUrl: cfg.camera.modelUrl });
-      renderCam();
-    });
+    $('btnTest').addEventListener('click', lampTest);
+    $('btnPower').addEventListener('click', () => setPower(!S.power));
 
     // Drag a CSV anywhere
     let dragDepth = 0;
@@ -737,11 +745,20 @@
       if (e.target.closest('input, select, textarea')) return;
       if (e.key === ' ' && S.mode === 'replay') { e.preventDefault(); $('btnPlay').click(); }
       if (/^[1-4]$/.test(e.key)) select(Number(e.key) - 1);
+      if (e.key === 'm' || e.key === 'M') markLoad();
       if (S.mode === 'replay' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
         S.simT = Math.max(0, Math.min(S.duration, S.simT + (e.key === 'ArrowRight' ? 300 : -300)));
         S.ackT = S.simT; S.dirty = true;
       }
     });
+
+    window.addEventListener('resize', () => { fit(); fitEvents(); });
+  }
+
+  /** Scales the 1376 x 800 panel to fill the window, with a margin like the reference. */
+  function fit() {
+    const s = Math.min(window.innerWidth / 1440, window.innerHeight / 864);
+    $('stage').style.setProperty('--s', String(Math.max(0.3, s)));
   }
 
   /* ================= loop ================= */
@@ -765,28 +782,21 @@
 
   /* ================= start ================= */
   S.ackWall = Date.now();
-  F.charts.refreshColors();
   initReplay(null);
-  buildTiles();
-  buildPodPick();
-  buildCharts();
+  buildLogs();
+  buildLamps();
+  buildPodKeys();
   bind();
+  fit();
   setPressed('speedSeg', 'speed', S.speed);
+  setPressed('winSeg', 'win', S.win);
   syncPlay();
-  renderHeader();
-  renderCam();
-  setView(store.get('view') === 'monitor' ? 'monitor' : 'crew');
-  // Open live when a feed is configured (or ?feed=practice); otherwise the labelled demo.
+  // Open live when a feed is configured (or ?feed=practice); otherwise the labelled simulation.
   const startMode = S.mode;
   S.mode = 'replay';
   if (startMode === 'live') setMode('live');
+  setPower(true); // runs the lamp test, like the reference panel on power-up
   requestAnimationFrame(frame);
-
-  // Pixel ratio can change without a size change (moving between screens, zoom).
-  window.addEventListener('resize', () => Object.values(S.ch).forEach(c => c.resize()));
-
-  // Re-read chart colours if fonts load late, so canvas text uses the right face.
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { F.charts.refreshColors(); S.dirty = true; });
 
   F.app = { state: S };
 })();

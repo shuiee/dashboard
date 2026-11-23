@@ -12,6 +12,8 @@ What it does
   * asks the sensor for one reading a second and saves every reading to a local CSV (logs/)
   * every --push-every seconds, sends the average to Supabase (the readings table)
   * if the network drops, keeps the readings and sends them when it comes back
+  * with --camera, takes a frame from the pod camera every --camera-every seconds and puts it
+    on the dashboard (only the newest frame is kept)
 
 While it runs, type a letter and press Enter:
   l   mark the load: the produce went into the pod now (the dashboard takes its baseline
@@ -21,6 +23,7 @@ While it runs, type a letter and press Enter:
 
 Examples
   python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fruit banana
+  python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fruit banana --camera 172.20.10.3
   python3 bridge/dgs2_bridge.py --fake --dry-run          # no sensor, no network: test the loop
   python3 bridge/dgs2_bridge.py --fake                    # made-up readings to a real database
 
@@ -97,6 +100,7 @@ class Supabase:
         self.access = None
         self.refresh = None
         self.expires = 0
+        self.lock = threading.Lock()  # readings and camera frames are sent from different threads
 
     def _call(self, method, url, body, headers):
         data = None if body is None else json.dumps(body, allow_nan=False).encode()
@@ -106,6 +110,10 @@ class Supabase:
             return json.loads(txt) if txt.strip() else None
 
     def _token(self):
+        with self.lock:
+            return self._token_locked()
+
+    def _token_locked(self):
         if self.access and time.time() < self.expires - 120:
             return self.access
         h = {"apikey": self.key, "Content-Type": "application/json"}
@@ -116,7 +124,7 @@ class Supabase:
                     r = self._call("POST", auth + "refresh_token", {"refresh_token": self.refresh}, h)
                 except urllib.error.HTTPError:
                     self.refresh = None  # expired or already used: sign in again
-                    return self._token()
+                    return self._token_locked()
             else:
                 r = self._call("POST", auth + "password", {"email": self.email, "password": self.password}, h)
         except urllib.error.HTTPError as e:
@@ -132,6 +140,19 @@ class Supabase:
         h = {"apikey": self.key, "Authorization": "Bearer " + self._token(),
              "Content-Type": "application/json", "Prefer": prefer}
         return self._call(method, self.url + "/rest/v1/" + path, body, h)
+
+    def storage(self, method, path, data=None, ctype=None):
+        """Supabase Storage: POST uploads `data` to bucket/path, DELETE removes bucket/path."""
+        if self.dry_run:
+            print("  [dry run] %s storage %s%s" % (method, path, " (%d bytes)" % len(data) if data else ""))
+            return None
+        h = {"apikey": self.key, "Authorization": "Bearer " + self._token()}
+        if ctype:
+            h["Content-Type"] = ctype
+        url = self.url + "/storage/v1/object/" + urllib.parse.quote(path)
+        req = urllib.request.Request(url, data=data, method=method, headers=h)
+        with urllib.request.urlopen(req, timeout=30, context=TLS) as r:
+            r.read()
 
 
 class Outbox(threading.Thread):
@@ -179,6 +200,88 @@ class Outbox(threading.Thread):
 
     def backlog(self):
         return self.q.qsize() + (1 if self.pending else 0)
+
+
+# ---------------------------------------------------------------- camera
+class CameraRelay(threading.Thread):
+    """Puts the pod camera on the dashboard.
+
+    Every `every` seconds: asks the camera for a frame (XIAO ESP32S3 CameraWebServer, GET /capture),
+    uploads it to the public "frames" bucket and points the pod row at it, then deletes the frame
+    before it. A frame that cannot be sent is dropped, not queued: only the newest one matters.
+    """
+
+    def __init__(self, db, pod, addr, every):
+        super().__init__(daemon=True)
+        self.db, self.pod, self.every = db, pod, max(5.0, every)
+        base = addr if addr.startswith("http") else "http://" + addr
+        self.capture = base.rstrip("/") + "/capture"
+        self.this_pod = "pods?id=eq." + urllib.parse.quote(pod)
+        self.prev = None
+        self.said = None
+
+    def _say(self, key, msg):
+        """Prints only when the camera's situation changes, so a dead camera does not flood the screen."""
+        if key != self.said:
+            print("  " + msg)
+        self.said = key
+
+    def grab(self):
+        req = urllib.request.Request("%s?t=%d" % (self.capture, time.time() * 1000))
+        with urllib.request.urlopen(req, timeout=10) as r:  # plain http on the local hotspot
+            jpg = r.read()
+        if not jpg.startswith(b"\xff\xd8"):
+            raise ValueError("the camera did not send a JPEG")
+        return jpg
+
+    def run(self):
+        try:  # pick up the frame a previous run left, so it is cleaned up after the first new one
+            row = self.db.request("GET", self.this_pod + "&select=frame_path", None, prefer="")
+            self.prev = row[0].get("frame_path") if row else None
+        except Exception:
+            pass
+        while True:
+            t0 = time.time()
+            self.once()
+            time.sleep(max(1.0, self.every - (time.time() - t0)))
+
+    def once(self):
+        try:
+            jpg = self.grab()
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            self._say("camera", "camera not reachable at %s (%s). Same hotspot as this laptop? "
+                      "IP matches Serial Monitor? Close any browser tab showing its stream." % (self.capture, e))
+            return
+        t = int(time.time() * 1000)
+        path = "%s/%d.jpg" % (self.pod, t)
+        try:
+            self.db.storage("POST", "frames/" + path, jpg, "image/jpeg")
+            try:
+                self.db.request("PATCH", self.this_pod, {"frame_path": path, "frame_t": t})
+            except Exception:
+                self._delete(path)
+                raise
+        except SignInError as e:
+            self._say("upload", "camera frame not sent: %s" % e)
+            return
+        except urllib.error.HTTPError as e:
+            hint = ". Run supabase/schema.sql again (it adds the frames bucket)" if e.code in (400, 403, 404) else ""
+            self._say("upload", "camera frame not sent (%s)%s" % (_http_detail(e), hint))
+            return
+        except (urllib.error.URLError, OSError) as e:
+            self._say("upload", "camera frame not sent: could not reach Supabase (%s)" % e)
+            return
+        if self.prev and self.prev != path:
+            self._delete(self.prev)
+        self.prev = path
+        self._say("ok", "camera frames going to the dashboard (%d KB each, every %d s)" % (
+            max(1, len(jpg) // 1024), self.every))
+
+    def _delete(self, path):
+        try:
+            self.db.storage("DELETE", "frames/" + path)
+        except Exception:
+            pass  # an old frame left behind costs a little space, nothing else
 
 
 # ---------------------------------------------------------------- sensors
@@ -253,6 +356,9 @@ def main():
     ap.add_argument("--pod", default="POD-1", help="pod ID on the dashboard (default POD-1)")
     ap.add_argument("--fruit", default=None, help="banana, apple, tomato or avocado")
     ap.add_argument("--push-every", type=float, default=5.0, help="seconds per average sent (default 5)")
+    ap.add_argument("--camera", default=os.environ.get("CAMERA_IP"),
+                    help="pod camera IP from Serial Monitor, e.g. 172.20.10.3 (or CAMERA_IP in .env)")
+    ap.add_argument("--camera-every", type=float, default=30.0, help="seconds between camera frames (default 30)")
     ap.add_argument("--env", default=os.path.join(HERE, ".env"), help="settings file")
     ap.add_argument("--logs", default=os.path.join(HERE, "..", "logs"), help="folder for the CSV log")
     ap.add_argument("--fake", action="store_true", help="made-up readings, no sensor needed")
@@ -260,6 +366,8 @@ def main():
     a = ap.parse_args()
 
     load_env(a.env)
+    if not a.camera:
+        a.camera = os.environ.get("CAMERA_IP")
     db_url = os.environ.get("SUPABASE_URL", "")
     if not a.dry_run:
         missing = [k for k in ("SUPABASE_URL", "SUPABASE_KEY", "SENSOR_EMAIL", "SENSOR_PASSWORD")
@@ -304,8 +412,13 @@ def main():
 
     threading.Thread(target=read_keys, daemon=True).start()
 
+    if a.camera:
+        CameraRelay(db, pod, a.camera, a.camera_every).start()
+
     print("Publishing %s from %s to %s" % (pod, "FAKE sensor" if a.fake else a.port, db_url or "(dry run)"))
     print("Logging every reading to %s" % log_path)
+    if a.camera:
+        print("Camera frames from %s every %d s" % (a.camera, max(5, a.camera_every)))
     print("Type l + Enter when the produce goes in, c + Enter to clear, q + Enter to quit.\n")
 
     buf, missed = [], 0

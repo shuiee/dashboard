@@ -1,6 +1,6 @@
 -- RipeBy live data: tables and access rules for Supabase.
 -- Paste all of this into Supabase > SQL Editor > New query and press Run. Running it again is safe.
--- The UID in the three "sensor write" lines is the RipeBy sensor account's User UID
+-- The UID in the "sensor write" and "sensor frames" lines is the RipeBy sensor account's User UID
 -- (Authentication > Users). If you make a new sensor account, put its UID there instead.
 --
 -- Anyone may read pods and readings (the dashboard is public).
@@ -52,6 +52,29 @@ create policy "sensor write" on public.readings for insert to authenticated
 grant select on public.pods, public.readings to anon, authenticated;
 grant insert, update on public.pods to authenticated;
 grant insert on public.readings to authenticated;
+
+-- Camera: the bridge uploads the latest frame from the pod camera to the public "frames" bucket
+-- and records it on the pod row; the dashboard shows that frame. Only the latest frame is kept.
+alter table public.pods add column if not exists frame_path text;   -- 'POD-1/1763600000000.jpg'
+alter table public.pods add column if not exists frame_t    bigint; -- epoch ms the frame was taken
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('frames', 'frames', true, 2097152, array['image/jpeg'])
+on conflict (id) do update
+  set public = true, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "sensor frames read"   on storage.objects;
+drop policy if exists "sensor frames write"  on storage.objects;
+drop policy if exists "sensor frames delete" on storage.objects;
+
+-- Anyone can view frames through the bucket's public link. These let the sensor account
+-- upload new frames and delete old ones (deleting also needs read access).
+create policy "sensor frames read" on storage.objects for select to authenticated
+  using (bucket_id = 'frames' and auth.uid() = '0b85acb1-f091-4acd-b2a7-4854121e5a18'::uuid);
+create policy "sensor frames write" on storage.objects for insert to authenticated
+  with check (bucket_id = 'frames' and auth.uid() = '0b85acb1-f091-4acd-b2a7-4854121e5a18'::uuid);
+create policy "sensor frames delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'frames' and auth.uid() = '0b85acb1-f091-4acd-b2a7-4854121e5a18'::uuid);
 
 -- Push new rows to open dashboards as they arrive
 do $$

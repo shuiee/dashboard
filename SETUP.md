@@ -3,12 +3,15 @@
 How readings get from the DGS2 to everyone watching the dashboard:
 
 ```
-DGS2  --USB-->  sensor laptop: bridge/dgs2_bridge.py  --internet-->  Supabase  -->  dashboard (any browser)
+DGS2         --USB-->   sensor laptop: bridge/dgs2_bridge.py  --internet-->  Supabase  -->  dashboard (any browser)
+pod camera  --hotspot-->       (same script)
 ```
 
 The bridge asks the sensor for one reading a second (it only ever sends a carriage return, never a
-settings command), saves every reading to `logs/`, and sends a 5-second average to Supabase. The
-dashboard loads the last 12 hours and then updates as each reading arrives.
+settings command), saves every reading to `logs/`, and sends a 5-second average to Supabase. With
+`--camera` it also takes a frame from the pod camera every 30 seconds and uploads it. The dashboard
+loads the last 12 hours and then updates as each reading and frame arrives: ethylene, temperature
+and humidity as live logs, and the newest camera frame.
 
 Setting it up takes about 15 minutes, once. Steps 1 to 4 happen in the browser; 5 to 7 on the sensor laptop.
 
@@ -37,13 +40,17 @@ Only this account can write readings; everyone can read them.
 ## 3. Create the tables and access rules
 
 1. **SQL Editor > New query**.
-2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql). Check that the UID in the three
-   `sensor write` lines is the User UID from step 2; if not, replace it.
+2. Paste the whole of [`supabase/schema.sql`](supabase/schema.sql). Check that the UID in the
+   `sensor write` and `sensor frames` lines is the User UID from step 2; if not, replace it.
 3. **Run**. If Supabase warns about a destructive operation, that is the `drop policy` lines that make the script safe to run twice; confirm.
 
-This creates two tables, `pods` (what is in each pod and when it was loaded) and `readings` (one row
-per 5-second average), lets anyone read them, lets only the sensor account write them, and tells
-Supabase to push new rows to open dashboards.
+This creates two tables, `pods` (what is in each pod, when it was loaded and its newest camera frame)
+and `readings` (one row per 5-second average), and a public storage bucket, `frames`, for camera
+frames. Anyone can read them, only the sensor account can write them, and Supabase pushes new rows
+to open dashboards.
+
+If you set up the project before the camera was added, run the script again: it adds the
+`frames` bucket and keeps your data.
 
 ## 4. Copy the project URL and key
 
@@ -101,6 +108,17 @@ Start the bridge with that port and the fruit in the pod:
 python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fruit banana
 ```
 
+To show the pod camera too, join the laptop to the same hotspot as the camera, read the camera's IP
+from Arduino Serial Monitor, and add it:
+
+```bash
+python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fruit banana --camera 172.20.10.3
+```
+
+(Or put `CAMERA_IP=172.20.10.3` in `bridge/.env`.) A frame goes up every 30 seconds; change it with
+`--camera-every 60`. Close any browser tab showing the camera's own stream page: the camera serves
+one viewer at a time.
+
 Each line it prints is one 5-second average sent to the dashboard. While it runs, type a letter and press Enter:
 
 - `l` the produce just went in (marks the load; the baseline is the two minutes before)
@@ -128,11 +146,17 @@ Leave the bridge running for at least two minutes before loading the fruit, so t
 | Bridge prints `could not sign in` | the email or password in `bridge/.env`, or **Auto Confirm User** was not ticked |
 | Bridge prints `the database refused a write` | the UID in the SQL does not match the sensor account: fix it and run `supabase/schema.sql` again |
 | Bridge prints `no reply from the sensor` | the USB cable or the port name |
+| Bridge prints `camera not reachable` | the laptop and camera are on different networks, the IP changed (check Serial Monitor), or a browser tab is holding the camera stream |
+| Bridge prints `camera frame not sent` | run `supabase/schema.sql` again; it adds the `frames` bucket |
+| Camera panel says *No new frames* (amber) | the bridge stopped sending frames: see the two lines above |
 
 ## Free plan limits
 
 - **Pausing:** Supabase pauses free projects after a week with no activity. Open the project in the
   Supabase dashboard and press **Restore**; the data is kept.
+- **Camera:** only the newest frame is stored (the bridge deletes the one before), so frames take
+  almost no space. Each open dashboard downloads about 5 MB of frames an hour, against 5 GB a month
+  of downloads on the free plan; use `--camera-every 60` or more if many people watch all day.
 - **Space:** one pod sends about 17,000 readings a day, roughly 3 MB, against 500 MB on the free
   plan. To clear readings older than 30 days, run this in the SQL Editor:
 

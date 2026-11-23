@@ -3,99 +3,132 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RipeBy</title>
-<meta name="description" content="RipeBy: what to eat first and which pods need venting, from sealed produce pods that sense ethylene.">
+<title>VESPER</title>
+<meta name="description" content="VESPER produce ripeness monitor: live ethylene, temperature, humidity and camera from sealed produce pods.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Share+Tech+Mono&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap">
 <link rel="stylesheet" href="css/console.css">
 </head>
 <body>
-<div class="console" id="console">
+<div class="wrap" id="wrap">
+<div class="stage" id="stage" aria-label="VESPER live panel">
 
-  <!-- ============ Status line ============ -->
-  <header class="topbar">
-    <div class="ident">RipeBy</div>
-    <span class="link" id="link" data-s="demo" title="Is this live sensor data?">Demo</span>
-    <div class="clock" title="Mission elapsed time"><span class="k">MET</span><span class="v" id="clkMet">T+00:00:00</span></div>
-    <button type="button" class="master" id="btnMaster" aria-live="assertive" aria-label="Master caution, no new alerts">Master caution</button>
-  </header>
+  <!-- bezel and the arched screen -->
+  <svg class="bezel" width="1376" height="800" viewBox="0 0 1376 800" aria-hidden="true">
+    <defs>
+      <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#262D32"/>
+        <stop offset="0.5" stop-color="#B9C4CB"/>
+        <stop offset="1" stop-color="#262D32"/>
+      </linearGradient>
+    </defs>
+    <path d="M76 0H1300L1316 16V784L1300 800H76L60 784V16Z" fill="#14181B" stroke="#2C3438" stroke-width="2"/>
+    <path d="M110 700V180C110 96 380 62 688 62C996 62 1266 96 1266 180V700Z" fill="#020304" stroke="#2C3438" stroke-width="2"/>
+    <path d="M120 180C122 108 386 74 688 74C990 74 1254 108 1256 180" fill="none" stroke="url(#sheen)" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  </svg>
 
-  <!-- ============ Crew view: eat order, readiness, venting ============ -->
-  <main class="crew" id="crewView" role="tabpanel" aria-label="Crew">
-    <!-- Appears only when the crew has to do something other than eat -->
-    <ul class="notices" id="actions" aria-live="polite" hidden></ul>
-    <section class="tiles" id="tiles" aria-label="Pods, numbered in the order to eat them"></section>
-  </main>
+  <!-- name plates on the bezel -->
+  <header class="plate plate-l"><span class="brand" id="brand">VESPER</span><span>PRODUCE RIPENESS MONITOR</span></header>
+  <div class="plate plate-r"><span id="unitSensor">DGS2 970-650</span><span id="unitMode"></span></div>
 
-  <!-- ============ Ethylene: one pod, one chart ============ -->
-  <main class="monitor" id="monitorView" role="tabpanel" aria-label="Ethylene" hidden>
-    <div class="podpick" id="podPick" role="tablist" aria-label="Pod"></div>
+  <!-- status line inside the screen -->
+  <div class="status">
+    <span class="st-side" id="stPod">POD 01</span>
+    <span class="st-clock" id="clk" title="Time of the readings shown">GMT ---/--:--:--</span>
+    <span class="st-side st-win">
+      <span id="stRate">5 S AVG</span><span aria-hidden="true">·</span><span>LAST</span>
+      <span class="win" role="group" aria-label="Time window" id="winSeg">
+        <button type="button" class="tx" data-win="600" aria-pressed="false">10 MIN</button>
+        <button type="button" class="tx" data-win="3600" aria-pressed="true">1 H</button>
+        <button type="button" class="tx" data-win="0" aria-pressed="false">ALL</button>
+      </span>
+    </span>
+  </div>
 
-    <dl class="nums">
-      <div><dt>Rise ppb</dt><dd id="numRise">N/A</dd></div>
-      <div><dt>Rate ppb/h</dt><dd id="numRate">N/A</dd></div>
-      <div><dt>Fan</dt><dd id="numFan">N/A</dd></div>
-      <div class="nums-at"><dt>At</dt><dd id="numAt"></dd></div>
-    </dl>
+  <!-- three live logs -->
+  <div class="logs" id="logs"></div>
 
-    <div class="mon-chart" id="cPrimary"><span class="brackets" aria-hidden="true"></span></div>
+  <!-- camera, lamps, events -->
+  <div class="camcol">
+    <div class="rowhead">
+      <span class="lbl">CAMERA · <span id="camName">CAM 01</span></span>
+      <span class="camlink" id="camLink"><span class="lamp sm" id="camLamp" aria-hidden="true"></span><span id="camLinkTx">OFF</span></span>
+    </div>
+    <figure class="cam" id="cam">
+      <div class="cam-img" id="camImgBox"></div>
+      <svg class="cam-corners" viewBox="0 0 444 332" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M14 34V14H34 M410 14H430V34 M430 298V318H410 M34 318H14V298" fill="none" stroke="#C4D6CC" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <span class="cam-o tl" id="camTl"></span>
+      <span class="cam-o tr" id="camTr"></span>
+      <span class="cam-o bl" id="camBl"></span>
+      <span class="cam-o br" id="camBr"></span>
+      <p class="cam-empty" id="camEmpty"></p>
+    </figure>
+    <div class="lamps" aria-label="Sensor lamps" id="lamps"></div>
 
-    <aside class="mon-side">
-      <section class="cam" id="camPanel" hidden aria-label="Camera">
-        <div class="cam-view">
-          <p class="cam-empty" id="camMsg">No camera</p>
+    <div class="lower">
+      <div class="replay" id="replay">
+        <div class="rowhead">
+          <span class="lbl">REPLAY · <span id="replayName">EXP-03</span></span>
+          <span class="lbl" id="replayT">T+00:00:00</span>
         </div>
-        <form class="cam-form" id="camForm" autocomplete="off">
-          <label class="sr" for="camIp">Camera IP</label>
-          <input id="camIp" inputmode="decimal" spellcheck="false" placeholder="Camera IP">
-          <button type="submit" class="key" id="btnCam">Connect</button>
-        </form>
-        <p class="cam-meta" id="camMeta"></p>
-      </section>
-      <ol class="evlist" id="evList" aria-label="Events for this pod" aria-live="polite"></ol>
-    </aside>
-  </main>
-
-  <!-- ============ Softkey menu ============ -->
-  <footer class="menu">
-    <nav class="keys" role="tablist" aria-label="Screens" id="viewTabs">
-      <button type="button" class="key" role="tab" data-view="crew" aria-selected="true" aria-controls="crewView">Crew</button>
-      <button type="button" class="key" role="tab" data-view="monitor" aria-selected="false" aria-controls="monitorView">Ethylene</button>
-    </nav>
-
-    <div class="keys" role="group" aria-label="Data source" id="modeSeg">
-      <button type="button" class="key" data-mode="live" aria-pressed="false">Live</button>
-      <button type="button" class="key" data-mode="replay" aria-pressed="true" title="Experiment 3 rebuilt from the write-up, other pods simulated">Demo</button>
-    </div>
-
-    <div class="transport" id="replayBar">
-      <button type="button" class="key icon" id="btnPlay" aria-label="Pause replay"><i class="ph ph-pause" aria-hidden="true"></i></button>
-      <div class="keys" role="group" aria-label="Replay speed" id="speedSeg">
-        <button type="button" class="key" data-speed="1" aria-pressed="false">1x</button>
-        <button type="button" class="key" data-speed="10" aria-pressed="true">10x</button>
-        <button type="button" class="key" data-speed="60" aria-pressed="false">60x</button>
+        <div class="replay-keys">
+          <button type="button" class="pb sm" id="btnPlay" aria-pressed="false">HOLD</button>
+          <span class="win" role="group" aria-label="Replay speed" id="speedSeg">
+            <button type="button" class="pb sm" data-speed="1" aria-pressed="false">1X</button>
+            <button type="button" class="pb sm" data-speed="10" aria-pressed="true">10X</button>
+            <button type="button" class="pb sm" data-speed="60" aria-pressed="false">60X</button>
+          </span>
+          <input type="range" id="scrub" min="0" max="14400" step="10" value="0" aria-label="Replay position">
+        </div>
       </div>
-      <input type="range" id="scrub" min="0" max="14400" step="10" value="0" aria-label="Replay position">
-      <label class="key icon" for="csvInput" title="Replay a CSV from the logging script as POD-1" aria-label="Load a CSV"><i class="ph ph-file-csv" aria-hidden="true"></i></label>
-      <input type="file" id="csvInput" accept=".csv,.txt,text/csv" hidden>
+      <div class="events">
+        <div class="rowhead"><span class="lbl">EVENTS · <span id="evPod">POD 01</span></span></div>
+        <ol class="evlist" id="evList" aria-live="polite"></ol>
+      </div>
     </div>
+  </div>
 
-    <div class="transport" id="liveBar" hidden>
-      <span class="live-state" id="liveState"></span>
+  <!-- hardware controls on the bezel -->
+  <div class="controls">
+    <div class="ctl">
+      <span class="ctl-l">POD</span>
+      <div class="pods" role="tablist" aria-label="Pod" id="podKeys"></div>
     </div>
-
-    <button type="button" class="key icon" id="btnMark" title="Mark load: produce went in now. Baseline = the two minutes before" aria-label="Mark load"><i class="ph ph-flag" aria-hidden="true"></i></button>
-    <span class="foot-note" id="sbNote"></span>
-    <span class="foot-src" id="sbSource"></span>
-  </footer>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="ctl">
+      <span class="ctl-l">SOURCE</span>
+      <div class="keys" role="group" aria-label="Data source" id="modeSeg">
+        <button type="button" class="pb src" data-mode="live" aria-pressed="false"><span class="lamp bar" aria-hidden="true"></span>LIVE</button>
+        <button type="button" class="pb src" data-mode="replay" aria-pressed="true" title="Experiment 3 rebuilt from the write-up, other pods simulated"><span class="lamp bar" aria-hidden="true"></span>SIM</button>
+      </div>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="ctl">
+      <span class="ctl-l">DISPLAY</span>
+      <button type="button" class="rocker" role="switch" aria-checked="true" aria-label="Display power" id="btnPower">
+        <span class="rk" id="rk">
+          <span class="rk-top"><span class="lamp led" id="rkLed"></span><span>I</span></span>
+          <span class="rk-bot"><span class="rk-o"></span></span>
+        </span>
+      </button>
+      <div class="onoff"><span id="onTx">ON</span><span id="offTx">OFF</span></div>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="ctl">
+      <span class="ctl-l">ANNUNCIATOR</span>
+      <button type="button" class="pb big master" id="btnMaster" aria-live="assertive" aria-label="Master caution, no new alerts">MASTER<br>CAUTION</button>
+      <button type="button" class="pb big" id="btnTest">LAMP TEST</button>
+    </div>
+  </div>
+</div>
 </div>
 
 <div class="drop" id="drop" hidden><p>Drop the logging script CSV to replay it as POD-1</p></div>
 
 <script src="js/config.js"></script>
-<script src="js/icons.js"></script>
 <script src="js/feeds.js"></script>
 <script src="js/model.js"></script>
 <script src="js/data.js"></script>

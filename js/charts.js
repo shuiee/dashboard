@@ -1,352 +1,184 @@
 /*
  * charts.js
- * Strip charts on canvas: one y-axis each, a shared time axis, a shared crosshair.
- * Colours are read from the CSS tokens so the day and night displays both work.
+ * The VESPER live log: a 7-segment readout beside a trace of the last few minutes or hours.
+ * Drawn as SVG in a 600 x 100 box stretched to the panel, with strokes that keep their width.
  */
 (function () {
   'use strict';
   const F = window.FFOE;
-  let C = null;
+  const NS = 'http://www.w3.org/2000/svg';
+  const r1 = n => Math.round(n * 10) / 10;
 
-  function refreshColors() {
-    const cs = getComputedStyle(document.documentElement);
-    const g = n => cs.getPropertyValue(n).trim();
-    C = {
-      panel: g('--panel'), ink: g('--ink'), ink2: g('--ink-2'), ink3: g('--ink-3'), ink4: g('--ink-4'),
-      grid: g('--grid'), axis: g('--axis'), data: g('--data'), data2: g('--data-2'), fill: g('--data-fill'),
-      caution: g('--caution'), warning: g('--warning'), advisory: g('--advisory'), advFill: g('--advisory-fill'),
-      now: g('--now'), mono: g('--font-mono'),
-    };
+  /** 7-segment digits as two SVG paths: the lit segments and every segment unlit ("ghost"). */
+  function seg7(str, H) {
+    const W = H * 0.56, t = H * 0.12, g = H * 0.02, adv = W + H * 0.2, h2 = t / 2, k = H * 0.11;
+    const hz = (x1, x2, y) => 'M' + r1(x1) + ' ' + r1(y) + 'L' + r1(x1 + h2) + ' ' + r1(y - h2) + 'L' + r1(x2 - h2) + ' ' + r1(y - h2) +
+      'L' + r1(x2) + ' ' + r1(y) + 'L' + r1(x2 - h2) + ' ' + r1(y + h2) + 'L' + r1(x1 + h2) + ' ' + r1(y + h2) + 'Z';
+    const vt = (x, y1, y2) => 'M' + r1(x) + ' ' + r1(y1) + 'L' + r1(x + h2) + ' ' + r1(y1 + h2) + 'L' + r1(x + h2) + ' ' + r1(y2 - h2) +
+      'L' + r1(x) + ' ' + r1(y2) + 'L' + r1(x - h2) + ' ' + r1(y2 - h2) + 'L' + r1(x - h2) + ' ' + r1(y1 + h2) + 'Z';
+    const segs = o => ({
+      a: hz(o + h2 + g, o + W - h2 - g, h2), b: vt(o + W - h2, h2 + g, H / 2 - g), c: vt(o + W - h2, H / 2 + g, H - h2 - g),
+      d: hz(o + h2 + g, o + W - h2 - g, H - h2), e: vt(o + h2, H / 2 + g, H - h2 - g), f: vt(o + h2, h2 + g, H / 2 - g),
+      g: hz(o + h2 + g, o + W - h2 - g, H / 2),
+    });
+    const map = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', ' ': '' };
+    let lit = '', ghost = '', x = k;
+    for (const ch of String(str)) {
+      if (ch === '.') { const px = x - adv + W + H * 0.05; lit += 'M' + r1(px) + ' ' + r1(H - t) + 'h' + r1(t) + 'v' + r1(t) + 'h' + r1(-t) + 'Z'; continue; }
+      const s = segs(x);
+      ghost += s.a + s.b + s.c + s.d + s.e + s.f + s.g;
+      (map[ch] || '').split('').forEach(c => { lit += s[c]; });
+      x += adv;
+    }
+    return { lit, ghost, vw: r1(x - adv + W + H * 0.04), vh: r1(H) };
   }
 
-  function niceStep(span, target) {
-    const raw = span / Math.max(1, target);
-    const p = Math.pow(10, Math.floor(Math.log10(raw)));
-    const f = raw / p;
-    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+  const COLOR = { green: '#57F7A0', amber: '#FFB33D', red: '#FF4D3D', blue: '#4DB8FF', off: '#8A969B' };
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
   }
 
-  function timeStep(span) {
-    if (span <= 1200) return 120;
-    if (span <= 3700) return 600;
-    if (span <= 4.2 * 3600) return 1800;
-    if (span <= 12 * 3600) return 3600;
-    return 3 * 3600;
-  }
+  class LogChart {
+    /** spec: { key, name, unit, digitH, aria } */
+    constructor(parent, spec) {
+      this.spec = spec;
+      const sec = document.createElement('section');
+      sec.className = 'log ' + spec.key;
+      sec.setAttribute('aria-label', spec.aria + ' live log');
+      sec.innerHTML =
+        '<div class="log-info">' +
+          '<span class="lbl">' + spec.name + '</span>' +
+          '<div class="readout"><span data-r="svg"></span><span class="unit">' + spec.unit + '</span></div>' +
+          '<span class="small" data-r="sub"></span>' +
+          '<span class="small" data-r="mm"></span>' +
+        '</div>' +
+        '<div class="log-plot">' +
+          '<div class="plot" data-r="plot">' +
+            '<span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span>' +
+            '<span class="scale top" data-r="top"></span><span class="scale bot" data-r="bot"></span>' +
+            '<span class="plot-msg" data-r="msg"></span>' +
+          '</div>' +
+          '<div class="taxis"><span data-r="ax0"></span><span data-r="ax1"></span><span data-r="ax2"></span></div>' +
+        '</div>';
+      parent.appendChild(sec);
+      this.r = {};
+      sec.querySelectorAll('[data-r]').forEach(e => { this.r[e.dataset.r] = e; });
 
-  class StripChart {
-    constructor(wrap, opt) {
-      this.wrap = wrap;
-      this.opt = Object.assign({ padL: 50, padR: 12, padT: 8, padB: 6, xAxis: false, kind: 'line', minSpan: 1, decimals: 0 }, opt);
-      if (this.opt.xAxis) this.opt.padB = 20;
-      this.c = document.createElement('canvas');
-      this.c.setAttribute('role', 'img');
-      this.c.setAttribute('aria-label', opt.label || 'chart');
-      wrap.appendChild(this.c);
-      this.ctx = this.c.getContext('2d');
-      this.d = null;
-      this.w = 10; this.h = 10;
-      this.ro = new ResizeObserver(() => this.resize());
-      this.ro.observe(wrap);
-      const move = e => {
-        if (!this.d) return;
-        const r = this.c.getBoundingClientRect();
-        const x = e.clientX - r.left;
-        if (x < this.opt.padL || x > this.w - this.opt.padR) { this.opt.onHover && this.opt.onHover(null); return; }
-        this.opt.onHover && this.opt.onHover(this.xToT(x));
-      };
-      this.c.addEventListener('pointermove', move);
-      this.c.addEventListener('pointerdown', move);
-      this.c.addEventListener('pointerleave', () => this.opt.onHover && this.opt.onHover(null));
+      // readout
+      const d = el('svg', { role: 'img' });
+      const gg = el('g', { transform: 'skewX(-6)' }, d);
+      this.ghost = el('path', { class: 'seg-ghost' }, gg);
+      this.lit = el('path', {}, gg);
+      this.r.svg.replaceWith(d);
+      this.digits = d;
+
+      // plot
+      const p = el('svg', { viewBox: '0 0 600 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+      const nse = { 'vector-effect': 'non-scaling-stroke' };
+      el('path', Object.assign({ class: 'grid', d: 'M0 25H600M0 50H600M0 75H600M150 0V100M300 0V100M450 0V100' }, nse), p);
+      this.fans = el('path', { class: 'fan' }, p);
+      this.limits = el('path', Object.assign({ class: 'limit' }, nse), p);
+      this.loadLine = el('path', Object.assign({ class: 'load' }, nse), p);
+      this.trace = el('path', Object.assign({ class: 'trace' }, nse), p);
+      this.r.plot.prepend(p);
+      this.sig = {};
     }
 
-    resize() {
-      const r = this.wrap.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.w = Math.max(10, r.width);
-      this.h = Math.max(10, r.height);
-      this.c.width = Math.round(this.w * dpr);
-      this.c.height = Math.round(this.h * dpr);
-      this.c.style.width = this.w + 'px';
-      this.c.style.height = this.h + 'px';
-      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.draw();
+    _set(key, node, attr, v) {
+      if (this.sig[key] === v) return;
+      this.sig[key] = v;
+      if (attr) node.setAttribute(attr, v); else node.textContent = v;
     }
 
-    xToT(x) {
-      const o = this.opt, [a, b] = this.d.x;
-      return a + (x - o.padL) / (this.w - o.padL - o.padR) * (b - a);
+    /** str: what to show ('88.8' for a lamp test, '----' for no data); color: green | amber | red | off */
+    readout(str, color, aria) {
+      const key = str + '|' + color;
+      if (this.sig.digits !== key) {
+        this.sig.digits = key;
+        const s = seg7(str, this.spec.digitH);
+        const c = COLOR[color] || COLOR.green;
+        this.digits.setAttribute('width', s.vw); this.digits.setAttribute('height', s.vh);
+        this.digits.setAttribute('viewBox', '0 0 ' + s.vw + ' ' + s.vh);
+        this.ghost.setAttribute('d', s.ghost); this.ghost.setAttribute('fill', c);
+        this.lit.setAttribute('d', s.lit); this.lit.setAttribute('fill', c);
+        this.lit.style.filter = 'drop-shadow(0 0 6px ' + c + '80)';
+      }
+      this._set('aria', this.digits, 'aria-label', aria);
     }
-    tToX(t) {
-      const o = this.opt, [a, b] = this.d.x;
-      return o.padL + (t - a) / (b - a) * (this.w - o.padL - o.padR);
-    }
-    yToP(v) {
-      const o = this.opt;
-      return o.padT + (1 - (v - this.lo) / (this.hi - this.lo)) * (this.h - o.padT - o.padB);
-    }
 
-    set(d) { this.d = d; }
+    text(sub, mm) { this._set('sub', this.r.sub, null, sub); this._set('mm', this.r.mm, null, mm); }
+    axis(a, b, c) { this._set('ax0', this.r.ax0, null, a); this._set('ax1', this.r.ax1, null, b); this._set('ax2', this.r.ax2, null, c); }
 
-    draw() {
-      const ctx = this.ctx, o = this.opt, d = this.d;
-      if (!C) refreshColors();
-      ctx.clearRect(0, 0, this.w, this.h);
-      if (!d || !d.t) return;
-      const x0 = o.padL, x1 = this.w - o.padR, y0 = o.padT, y1 = this.h - o.padB;
-      if (x1 - x0 < 20 || y1 - y0 < 10) return;
+    /**
+     * d: { t, y, iEnd, x: [t0, t1], minSpan, dec, color, limits: [values], loadT, fans: [[a, b]], msg }
+     * Returns { min, max } of the values on screen (NaN when there are none).
+     */
+    plot(d) {
+      const [x0, x1] = d.x;
+      const X = t => (t - x0) / (x1 - x0) * 600;
+      let i0 = 0;
+      const t = d.t || [], y = d.y || [], iEnd = d.iEnd == null ? -1 : d.iEnd;
+      // first index inside the window (binary search)
+      let lo = 0, hi = iEnd + 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (t[m] < x0) lo = m + 1; else hi = m; }
+      i0 = lo;
+      let vmin = Infinity, vmax = -Infinity;
+      for (let i = i0; i <= iEnd; i++) { const v = y[i]; if (Number.isFinite(v)) { if (v < vmin) vmin = v; if (v > vmax) vmax = v; } }
+      const has = Number.isFinite(vmin);
+      this._set('msg', this.r.msg, null, has ? '' : (d.msg || ''));
+      if (!has) {
+        ['trace', 'limits', 'loadLine', 'fans'].forEach(k => this._set(k, this[k], 'd', ''));
+        this._set('top', this.r.top, null, ''); this._set('bot', this.r.bot, null, '');
+        return { min: NaN, max: NaN };
+      }
+      let a = vmin, b = vmax;
+      const pad = Math.max((b - a) * 0.15, (d.minSpan - (b - a)) / 2, 0);
+      a -= pad; b += pad;
+      const Y = v => r1(96 - (v - a) / (b - a) * 92);
 
-      // visible index range
-      const t = d.t;
-      const iEnd = d.iEnd;
-      let iStart = 0;
-      while (iStart < iEnd && t[iStart] < d.x[0]) iStart++;
-      iStart = Math.max(0, iStart - 1);
-
-      ctx.font = '400 10.5px ' + C.mono;
-      ctx.textBaseline = 'middle';
-
-      if (o.kind === 'state') {
-        this.drawState(d, x0, x1, y0, y1);
-      } else if (!d.series || !d.series.length) {
-        this.lo = 0; this.hi = 1;
+      // trace: one min/max pair per column when there are more points than columns
+      let path = '';
+      const n = iEnd - i0 + 1;
+      if (n <= 1200) {
+        let pen = false;
+        for (let i = i0; i <= iEnd; i++) {
+          const v = y[i];
+          if (!Number.isFinite(v)) { pen = false; continue; }
+          path += (pen ? 'L' : 'M') + r1(X(t[i])) + ' ' + Y(v);
+          pen = true;
+        }
       } else {
-        // y range from what is on screen
-        let lo = Infinity, hi = -Infinity;
-        for (const s of d.series) {
-          for (let i = iStart; i <= iEnd; i++) {
-            const v = s.y[i];
-            if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; }
-          }
+        let col = null, mn = 0, mx = 0, pen = false;
+        const flush = () => { if (col != null) { path += (pen ? 'L' : 'M') + col + ' ' + Y(mn) + 'L' + col + ' ' + Y(mx); pen = true; } };
+        for (let i = i0; i <= iEnd; i++) {
+          const v = y[i];
+          if (!Number.isFinite(v)) continue;
+          const c = Math.round(X(t[i]) * 2) / 2;
+          if (c !== col) { flush(); col = c; mn = mx = v; } else { if (v < mn) mn = v; if (v > mx) mx = v; }
         }
-        for (const th of d.thresholds || []) {
-          if (th.include) { lo = Math.min(lo, th.v); hi = Math.max(hi, th.v); }
-        }
-        if (o.includeZero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
-        if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
-        if (hi - lo < o.minSpan) { const m = (hi + lo) / 2; lo = m - o.minSpan / 2; hi = m + o.minSpan / 2; }
-        const padV = (hi - lo) * 0.1;
-        lo -= padV; hi += padV;
-        const step = niceStep(hi - lo, Math.max(2, Math.floor((y1 - y0) / 70)));
-        this.lo = Math.floor(lo / step) * step;
-        this.hi = Math.ceil(hi / step) * step;
-
-        // grid + y labels
-        ctx.textAlign = 'right';
-        for (let v = this.lo; v <= this.hi + step / 2; v += step) {
-          const y = Math.round(this.yToP(v)) + 0.5;
-          ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
-          ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-          ctx.fillStyle = C.ink3;
-          const dec = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
-          ctx.fillText(v.toFixed(dec), x0 - 6, y);
-        }
+        flush();
       }
+      this._set('trace', this.trace, 'd', path);
+      this._set('color', this.trace, 'stroke', COLOR[d.color] || COLOR.green);
 
-      this.drawTimeGrid(d, x0, x1, y0, y1);
-
-      // shaded intervals (fan running)
-      if (d.shade) {
-        ctx.fillStyle = C.advFill;
-        for (const [a, b] of d.shade) {
-          const xa = Math.max(x0, this.tToX(a)), xb = Math.min(x1, this.tToX(b) + 1);
-          if (xb > xa) ctx.fillRect(xa, y0, xb - xa, y1 - y0);
-        }
-      }
-
-      if (o.kind !== 'state') {
-        // thresholds
-        for (const th of d.thresholds || []) {
-          if (th.v < this.lo || th.v > this.hi) continue;
-          const y = Math.round(this.yToP(th.v)) + 0.5;
-          ctx.save();
-          ctx.strokeStyle = th.color === 'caution' ? C.caution : th.color === 'warning' ? C.warning : th.color === 'advisory' ? C.advisory : C.ink3;
-          ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-          ctx.restore();
-          ctx.fillStyle = C.ink2; ctx.textAlign = 'right';
-          ctx.fillText(th.label, x1 - 4, y - 7);
-        }
-
-        ctx.save();
-        ctx.beginPath(); ctx.rect(x0, y0 - 2, x1 - x0, y1 - y0 + 4); ctx.clip();
-        for (const s of d.series) this.drawLine(t, s, iStart, iEnd, x0, x1);
-        ctx.restore();
-      }
-
-      // markers (load)
-      for (const m of d.markers || []) {
-        if (m.t < d.x[0] || m.t > d.x[1]) continue;
-        const x = Math.round(this.tToX(m.t)) + 0.5;
-        ctx.save();
-        ctx.strokeStyle = C.ink2; ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-        ctx.restore();
-        if (o.markerLabels) {
-          ctx.fillStyle = C.ink2; ctx.textAlign = 'left';
-          ctx.fillText(m.label, x + 4, y0 + 7);
-        }
-      }
-
-      // now line
-      if (d.now >= d.x[0] && d.now <= d.x[1]) {
-        const x = Math.round(this.tToX(d.now)) + 0.5;
-        ctx.strokeStyle = C.now; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-        if (o.nowLabel) {
-          ctx.fillStyle = C.ink2; ctx.textAlign = x > x1 - 40 ? 'right' : 'left';
-          ctx.fillText('NOW', x + (x > x1 - 40 ? -4 : 4), y1 - 8);
-        }
-      }
-
-      // crosshair
-      if (d.hoverT != null && d.hoverT >= d.x[0] && d.hoverT <= Math.min(d.x[1], d.now)) {
-        const x = Math.round(this.tToX(d.hoverT)) + 0.5;
-        ctx.strokeStyle = C.ink; ctx.globalAlpha = 0.55; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-        ctx.globalAlpha = 1;
-        if (o.kind !== 'state' && d.hoverI != null && d.hoverI >= 0) {
-          for (const s of d.series) {
-            const v = s.y[d.hoverI];
-            if (!Number.isFinite(v) || s.noDot) continue;
-            const y = this.yToP(v), xx = this.tToX(t[d.hoverI]);
-            ctx.beginPath(); ctx.arc(xx, y, 4, 0, Math.PI * 2);
-            ctx.fillStyle = s.color === 'data2' ? C.data2 : C.data; ctx.fill();
-            ctx.lineWidth = 2; ctx.strokeStyle = C.panel; ctx.stroke();
-          }
-        }
-      }
-
-      if (d.empty) {
-        ctx.fillStyle = C.ink3; ctx.textAlign = 'center';
-        ctx.fillText(d.empty, (x0 + x1) / 2, (y0 + y1) / 2);
-      }
-    }
-
-    drawTimeGrid(d, x0, x1, y0, y1) {
-      const ctx = this.ctx, o = this.opt;
-      const span = d.x[1] - d.x[0];
-      const step = timeStep(span);
-      const first = Math.ceil(d.x[0] / step) * step;
-      ctx.textAlign = 'center';
-      for (let s = first; s <= d.x[1]; s += step) {
-        const x = Math.round(this.tToX(s)) + 0.5;
-        ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
-        if (o.xAxis) {
-          ctx.fillStyle = C.ink3;
-          ctx.fillText(F.fmt.metShort(s), x, y1 + 11);
-        }
-      }
-      // axis line
-      ctx.strokeStyle = C.axis;
-      ctx.beginPath(); ctx.moveTo(x0, Math.round(y1) + 0.5); ctx.lineTo(x1, Math.round(y1) + 0.5); ctx.stroke();
-    }
-
-    drawLine(t, s, i0, i1, x0, x1) {
-      const ctx = this.ctx;
-      ctx.save();
-      ctx.strokeStyle = s.color === 'data2' ? C.data2 : C.data;
-      ctx.lineWidth = s.width || 2;
-      // phosphor glow, as on a vector CRT
-      ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 6;
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      if (s.dash) ctx.setLineDash(s.dash);
-      const count = i1 - i0 + 1;
-      const dense = count > (x1 - x0) * 1.5;
-      const pts = [];
-      ctx.beginPath();
-      let started = false, col = null, mn = 0, mx = 0;
-      for (let i = i0; i <= i1; i++) {
-        const v = s.y[i];
-        if (!Number.isFinite(v)) { started = false; col = null; continue; }
-        const x = this.tToX(t[i]), y = this.yToP(v);
-        if (!dense) {
-          if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
-          if (s.fill) pts.push([x, y]);
-          continue;
-        }
-        const cx = Math.round(x);
-        if (cx !== col) {
-          if (col != null) { ctx.lineTo(col, mn); ctx.lineTo(col, mx); }
-          if (!started) { ctx.moveTo(cx, y); started = true; }
-          col = cx; mn = mx = y;
-          if (s.fill) pts.push([cx, y]);
-        } else { if (y < mn) mn = y; if (y > mx) mx = y; }
-      }
-      if (dense && col != null) { ctx.lineTo(col, mn); ctx.lineTo(col, mx); }
-      ctx.stroke();
-      if (s.fill && pts.length > 1) {
-        const yz = this.yToP(Math.max(this.lo, Math.min(this.hi, 0)));
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], yz);
-        for (const [x, y] of pts) ctx.lineTo(x, y);
-        ctx.lineTo(pts[pts.length - 1][0], yz);
-        ctx.closePath();
-        ctx.fillStyle = C.fill; ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    drawState(d, x0, x1, y0, y1) {
-      const ctx = this.ctx;
-      const rows = [['FAN', d.intervals ? d.intervals.on : [], 'fill'], ['ADV', d.intervals ? d.intervals.adv : [], 'line']];
-      const rh = (y1 - y0) / rows.length;
-      ctx.textAlign = 'right';
-      rows.forEach(([label, list, kind], r) => {
-        const yt = y0 + r * rh + rh * 0.22, hh = rh * 0.56;
-        ctx.fillStyle = C.ink3;
-        ctx.fillText(label, x0 - 6, yt + hh / 2);
-        ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x0, Math.round(yt + hh / 2) + 0.5); ctx.lineTo(x1, Math.round(yt + hh / 2) + 0.5); ctx.stroke();
-        for (const [a, b] of list) {
-          const xa = Math.max(x0, this.tToX(a)), xb = Math.min(x1, Math.max(this.tToX(b), this.tToX(a) + 2));
-          if (xb <= xa) continue;
-          if (kind === 'fill') {
-            ctx.fillStyle = C.advisory; ctx.fillRect(xa, yt, xb - xa, hh);
-          } else {
-            ctx.strokeStyle = C.advisory; ctx.lineWidth = 1;
-            ctx.strokeRect(Math.round(xa) + 0.5, Math.round(yt) + 0.5, Math.max(1, xb - xa - 1), hh);
-          }
-        }
-      });
+      const lim = (d.limits || []).filter(v => v > a && v < b).map(v => 'M0 ' + Y(v) + 'H600').join('');
+      this._set('limits', this.limits, 'd', lim);
+      const ld = d.loadT != null && d.loadT >= x0 && d.loadT <= x1 ? 'M' + r1(X(d.loadT)) + ' 0V100' : '';
+      this._set('loadLine', this.loadLine, 'd', ld);
+      const fans = (d.fans || []).map(([fa, fb]) => {
+        const xa = Math.max(0, X(fa)), xb = Math.min(600, X(fb));
+        return xb > xa ? 'M' + r1(xa) + ' 0H' + r1(Math.max(xb, xa + 0.5)) + 'V100H' + r1(xa) + 'Z' : '';
+      }).join('');
+      this._set('fans', this.fans, 'd', fans);
+      this._set('top', this.r.top, null, b.toFixed(d.dec));
+      this._set('bot', this.r.bot, null, a.toFixed(d.dec));
+      return { min: vmin, max: vmax };
     }
   }
 
-  /** Small trend line for a pod card. */
-  function spark(canvas, t, y, iEnd, xr, threshold) {
-    if (!C) refreshColors();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (!w || !h) return;
-    if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (!t || iEnd < 1) return;
-    let lo = 0, hi = threshold || 1;
-    for (let i = 0; i <= iEnd; i++) { const v = y[i]; if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
-    hi += (hi - lo) * 0.08;
-    const X = tt => (tt - xr[0]) / (xr[1] - xr[0]) * (w - 2) + 1;
-    const Y = v => h - 2 - (v - lo) / (hi - lo) * (h - 4);
-    ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, Math.round(Y(0)) + 0.5); ctx.lineTo(w, Math.round(Y(0)) + 0.5); ctx.stroke();
-    if (threshold) {
-      ctx.save(); ctx.strokeStyle = C.caution; ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(0, Math.round(Y(threshold)) + 0.5); ctx.lineTo(w, Math.round(Y(threshold)) + 0.5); ctx.stroke();
-      ctx.restore();
-    }
-    ctx.strokeStyle = C.data; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
-    ctx.beginPath();
-    const stride = Math.max(1, Math.floor((iEnd + 1) / (w * 1.5)));
-    let started = false;
-    for (let i = 0; i <= iEnd; i += stride) {
-      const v = y[i]; if (!Number.isFinite(v)) continue;
-      if (started) ctx.lineTo(X(t[i]), Y(v)); else { ctx.moveTo(X(t[i]), Y(v)); started = true; }
-    }
-    if (Number.isFinite(y[iEnd])) ctx.lineTo(X(t[iEnd]), Y(y[iEnd]));
-    ctx.stroke();
-  }
-
-  F.charts = { StripChart, spark, refreshColors };
+  F.charts = { seg7, LogChart, COLOR };
 })();

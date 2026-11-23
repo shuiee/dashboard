@@ -2,7 +2,7 @@
  * feeds.js
  * Live readings for one pod. Every feed calls the same handlers:
  *   onStatus(state, message)   state: 'connecting' | 'online' | 'offline' | 'error'
- *   onMeta(meta)               { fruit, sensor, serial, loadT, startedAt }
+ *   onMeta(meta)               { fruit, sensor, serial, loadT, startedAt, frameUrl, frameT }
  *   onHistory(readings)        recent readings, oldest first, once
  *   onReading(reading)         each new reading after that
  * A reading is { t: epoch ms, ppb, temp, rh }.
@@ -34,11 +34,16 @@
   }
 
   // Database row -> the meta object the dashboard uses
-  function metaOf(row) {
+  function metaOf(row, cfg) {
     if (!row) return {};
     return { fruit: row.fruit, sensor: row.sensor, serial: row.serial,
       loadT: row.load_t == null ? null : Number(row.load_t),
-      startedAt: row.started_at == null ? null : Number(row.started_at) };
+      startedAt: row.started_at == null ? null : Number(row.started_at),
+      // newest camera frame, in the public "frames" bucket
+      frameUrl: row.frame_path
+        ? cfg.cloud.url.replace(/\/$/, '') + '/storage/v1/object/public/frames/' + row.frame_path.split('/').map(encodeURIComponent).join('/')
+        : null,
+      frameT: row.frame_t == null ? null : Number(row.frame_t) };
   }
 
   async function supabaseFeed(cfg, podId, h) {
@@ -73,7 +78,7 @@
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'readings', filter: 'pod=eq.' + podId },
         p => { const r = norm(p.new); if (!r) return; if (ready) deliver(r); else early.push(r); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'pods', filter: 'id=eq.' + podId },
-        p => { if (p.new && p.new.id) h.onMeta(metaOf(p.new)); })
+        p => { if (p.new && p.new.id) h.onMeta(metaOf(p.new, cfg)); })
       .subscribe((status, err) => {
         if (status === 'SUBSCRIBED') {
           h.onStatus('online', 'Connected');
@@ -94,7 +99,7 @@
 
     const meta = await db.from('pods').select('*').eq('id', podId).maybeSingle();
     if (meta.error) throw new Error(meta.error.message);
-    h.onMeta(metaOf(meta.data));
+    h.onMeta(metaOf(meta.data, cfg));
 
     const list = await fetchSince(oldest - 1);
     lastT = list.length ? list[list.length - 1].t : -Infinity;

@@ -8,7 +8,7 @@ window.FFOE = window.FFOE || {};
 
 FFOE.config = {
   mission: {
-    name: 'RipeBy',
+    name: 'VESPER',
     console: 'Produce pod telemetry',
     repo: 'https://github.com/shuiee/dashboard',
   },
@@ -98,9 +98,9 @@ FFOE.config = {
     capacityMah: 2500,
   },
 
+  // Pod camera: the bridge uploads a frame every 30 s (bridge --camera IP --camera-every 30).
   camera: {
-    ip: '172.20.10.3',
-    intervalS: 1800,           // design: one photo every 30 min
+    staleS: 150,               // "no new frames" after 150 s (five missed frames)
     modelUrl: 'https://teachablemachine.withgoogle.com/models/DygpdxY9L/',
     tfjs: 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js',
     tmImage: 'https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js',
