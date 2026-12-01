@@ -53,10 +53,9 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 
 .status {
   position: absolute; left: 160px; right: 160px; top: 112px;
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 22px;
+  display: flex; justify-content: center; align-items: baseline; gap: 22px; /* centred as one line, as in the reference */
 }
 .st-side { font-size: 15px; color: var(--label); letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#stPod { text-align: right; }
 .st-clock { font-size: 20px; letter-spacing: 0.08em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tx { background: none; border: 0; padding: 2px 4px; color: var(--off); cursor: pointer; letter-spacing: 0.08em; }
 .tx:hover { color: var(--label); }
