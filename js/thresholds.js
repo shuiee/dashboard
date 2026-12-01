@@ -56,7 +56,7 @@ FFOE.LIMITS = {
  */
 FFOE.POD_BASELINE_PPB = { 'POD-1': null, 'POD-2': null, 'POD-3': null, 'POD-4': null };
 
-/* Which limits are estimates: shown with an "est." tag wherever they appear. */
+/* Which limits are estimates (documented in the README; not tagged on the panel). */
 FFOE.LIMITS_EST = [
   'temp.chillRedAfterH', 'rh.redBelowSustainMin', 'rh.redAboveSustainMin',
   'dewPointMargin.amberBelow', 'ethylene.redSustainMin', 'debounceMin'

@@ -32,7 +32,6 @@
     const m = Math.floor(s / 60);
     return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min';
   }
-  const est = path => (F.LIMITS_EST.includes(path) ? ' (est.)' : '');
 
   class Conditions {
     /** series: F.Series; podId: 'POD-1'; chillBeforeS: chilling time from readings older than the series */
@@ -189,20 +188,20 @@
     switch (r.key) {
       case 'freeze': return f1(T) + ' °C: below ' + L.temp.freezeBelow + ' °C, freezing damage';
       case 'chill': return f1(T) + ' °C: below ' + L.temp.chillBelow + ' °C, chilling risk for ' + (T < L.temp.redBelow ? 'many fruits' : 'sensitive fruit') +
-        ' (' + dur(row.chillS) + ' so far' + (red ? ', over the ' + L.temp.chillRedAfterH + ' h limit' + (F.LIMITS_EST.includes('temp.chillRedAfterH') ? ', est.' : '') : '') + ')';
+        ' (' + dur(row.chillS) + ' so far' + (red ? ', over the ' + L.temp.chillRedAfterH + ' h limit' : '') + ')';
       case 'hot': return f1(T) + ' °C: above ' + L.temp.redAbove + ' °C for ' + dur(r.d) + ', heat damage likely';
       case 'hotSoon': return f1(T) + ' °C: above ' + L.temp.redAbove + ' °C for ' + dur(r.d) + ', RED after ' + L.temp.redAboveSustainMin + ' min';
       case 'warm': return f1(T) + ' °C: above ' + L.temp.green[1] + ' °C, ageing faster than ideal';
       case 'wet': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', condensation and mould likely';
-      case 'wetSoon': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', RED after 1 h' + est('rh.redAboveSustainMin');
+      case 'wetSoon': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', RED after 1 h';
       case 'humid': return Math.round(H) + '% RH: very humid, mould risk';
-      case 'dry': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', fruit losing water' + est('rh.redBelowSustainMin');
-      case 'drySoon': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', RED after ' + L.rh.redBelowSustainMin + ' min' + est('rh.redBelowSustainMin');
+      case 'dry': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', fruit losing water';
+      case 'drySoon': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', RED after ' + L.rh.redBelowSustainMin + ' min';
       case 'dryish': return Math.round(H) + '% RH: below ' + L.rh.green[0] + '%, fruit drying out slowly';
       case 'dewRed': return 'Dew point ' + f1(row.dp) + ' °C, margin ' + f1(row.margin) + ' °C: condensation likely';
-      case 'dewAmber': return 'Dew point ' + f1(row.dp) + ' °C, margin ' + f1(row.margin) + ' °C: close to condensation' + est('dewPointMargin.amberBelow');
+      case 'dewAmber': return 'Dew point ' + f1(row.dp) + ' °C, margin ' + f1(row.margin) + ' °C: close to condensation';
       case 'ethRed': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline for ' + dur(r.d) + ': absorber may be used up or pod not sealed';
-      case 'ethSoon': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline for ' + dur(r.d) + ', RED after ' + L.ethylene.redSustainMin + ' min' + est('ethylene.redSustainMin');
+      case 'ethSoon': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline for ' + dur(r.d) + ', RED after ' + L.ethylene.redSustainMin + ' min';
       case 'ethAmber': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline: ripening gas building up';
       default: return '';
     }

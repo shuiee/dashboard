@@ -256,7 +256,6 @@
   const setAttr = (el, a, v) => { if (el.getAttribute(a) !== v) el.setAttribute(a, v); };
 
   const L = F.LIMITS, ST = F.status;
-  const estTag = path => (F.LIMITS_EST.includes(path) ? ' <span class="est">est.</span>' : '');
 
   function buildScreen() {
     S.ethSeg = new F.charts.Readout($('ethSeg'), 76);
@@ -280,17 +279,17 @@
       box.appendChild(d);
       S.lampEls[key] = { lamp: d.firstChild, wrap: d, label };
     });
-    // the limits in use, with est. tags, and where they come from
+    // the limits in use and where they come from
     $('limits').innerHTML =
       '<p><b>T</b> GREEN ' + L.temp.green[0] + '-' + L.temp.green[1] + ' °C · RED &gt;' + L.temp.redAbove + ' ' + L.temp.redAboveSustainMin + ' MIN, &lt;' +
-        L.temp.chillBelow + ' ' + L.temp.chillRedAfterH + ' H TOTAL' + estTag('temp.chillRedAfterH') + ', &lt;' + L.temp.freezeBelow + '</p>' +
-      '<p><b>RH</b> GREEN ' + L.rh.green[0] + '-' + L.rh.green[1] + '% · RED &lt;' + L.rh.redBelow + ' ' + L.rh.redBelowSustainMin + ' MIN' + estTag('rh.redBelowSustainMin') +
-        ', &gt;' + L.rh.redAbove + ' ' + L.rh.redAboveSustainMin / 60 + ' H' + estTag('rh.redAboveSustainMin') + '</p>' +
-      '<p><b>DEW</b> RED MARGIN &lt;' + L.dewPointMargin.redBelow + ' °C · AMBER &lt;' + L.dewPointMargin.amberBelow + estTag('dewPointMargin.amberBelow') +
-        ' · HOLD ' + L.debounceMin + ' MIN' + estTag('debounceMin') + '</p>' +
+        L.temp.chillBelow + ' ' + L.temp.chillRedAfterH + ' H TOTAL' + ', &lt;' + L.temp.freezeBelow + '</p>' +
+      '<p><b>RH</b> GREEN ' + L.rh.green[0] + '-' + L.rh.green[1] + '% · RED &lt;' + L.rh.redBelow + ' ' + L.rh.redBelowSustainMin + ' MIN' +
+        ', &gt;' + L.rh.redAbove + ' ' + L.rh.redAboveSustainMin / 60 + ' H' + '</p>' +
+      '<p><b>DEW</b> RED MARGIN &lt;' + L.dewPointMargin.redBelow + ' °C · AMBER &lt;' + L.dewPointMargin.amberBelow +
+        ' · HOLD ' + L.debounceMin + ' MIN' + '</p>' +
       '<p class="src">' + F.LIMITS_SOURCE + '</p>';
     $('ethLim').innerHTML = 'AMBER &gt;' + L.ethylene.amberAbove + ' · RED &gt;' + L.ethylene.redAbove + ' FOR ' + L.ethylene.redSustainMin + ' MIN' +
-      estTag('ethylene.redSustainMin') + ' · FAN ON +' + L.ethylene.fanOn + ' / OFF +' + L.ethylene.fanOff;
+      ' · FAN ON +' + L.ethylene.fanOn + ' / OFF +' + L.ethylene.fanOff;
   }
 
   function buildPodKeys() {
