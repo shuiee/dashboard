@@ -5,6 +5,7 @@
  *   onMeta(meta)               { fruit, sensor, serial, loadT, startedAt, frameUrl, frameT }
  *   onHistory(readings)        recent readings, oldest first, once
  *   onReading(reading)         each new reading after that
+ *   onChillBefore(seconds)     chilling time in stored readings older than the history (optional)
  * A reading is { t: epoch ms, ppb, temp, rh }.
  *
  * supabase: reads the pods and readings tables the bridge writes to (supabase/schema.sql),
@@ -105,6 +106,14 @@
     lastT = list.length ? list[list.length - 1].t : -Infinity;
     h.onHistory(list);
     ready = true;
+
+    // Chilling time never resets: count stored readings below the chilling limit that are older
+    // than the history just loaded (each row is one pushS average). Read only.
+    if (h.onChillBefore && F.LIMITS) {
+      const c = await db.from('readings').select('t', { count: 'exact', head: true })
+        .eq('pod', podId).lt('temp', F.LIMITS.temp.chillBelow).lt('t', oldest);
+      if (!c.error && c.count) h.onChillBefore(c.count * cfg.cloud.pushS);
+    }
     early.splice(0).sort((a, b) => a.t - b.t).forEach(deliver);
 
     return { stop() { window.removeEventListener('offline', goneOffline); db.removeChannel(ch); } };
@@ -118,7 +127,7 @@
       const m = (t - loadT) / 60000;
       const temp = 23 + 0.3 * Math.sin(t / 900000);
       const rise = m < 0 ? 0 : 900 * (1 - Math.exp(-m / 140));
-      return { t, ppb: -150 + rise + 120 * (temp - 23) + (Math.random() - 0.5) * 2, temp, rh: m < 0 ? 42 : 80 };
+      return { t, ppb: -150 + rise + 120 * (temp - 23) + (Math.random() - 0.5) * 2, temp, rh: m < 0 ? 86 : 91 };
     };
     h.onStatus('online', 'Practice data on this computer');
     h.onMeta({ fruit: 'banana', sensor: 'PRACTICE', loadT });

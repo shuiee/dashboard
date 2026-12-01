@@ -43,13 +43,13 @@
     return { lit, ghost, vw: r1(x - adv + W + H * 0.04), vh: r1(H) };
   }
 
-  /** Text and attribute writes only when the value changes. */
+  /** Text, HTML and attribute writes only when the value changes. */
   class Writes {
     constructor() { this.sig = {}; }
     set(key, node, attr, v) {
       if (this.sig[key] === v) return;
       this.sig[key] = v;
-      if (attr) node.setAttribute(attr, v); else node.textContent = v;
+      if (attr === 'html') node.innerHTML = v; else if (attr) node.setAttribute(attr, v); else node.textContent = v;
     }
   }
 
@@ -87,20 +87,26 @@
       this.w = new Writes();
       box.innerHTML =
         '<span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span>' +
-        '<span class="scale top"></span><span class="scale bot"></span><span class="plot-msg"></span>';
+        '<span class="scale top"></span><span class="scale bot"></span><span class="plot-msg"></span><div class="plot-labels"></div>';
       [this.top, this.bot, this.msg] = box.querySelectorAll('.scale.top, .scale.bot, .plot-msg');
+      this.labels = box.querySelector('.plot-labels');
       const p = el('svg', { viewBox: '0 0 600 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
       const nse = { 'vector-effect': 'non-scaling-stroke' };
       el('path', Object.assign({ class: 'grid', d: 'M0 25H600M0 50H600M0 75H600M100 0V100M200 0V100M300 0V100M400 0V100M500 0V100' }, nse), p);
+      this.bands = el('path', { class: 'band' }, p);
       this.fans = el('path', { class: 'fan' }, p);
       this.limits = el('path', Object.assign({ class: 'limit' }, nse), p);
+      this.lines = el('path', Object.assign({ class: 'fanline' }, nse), p);
       this.loadLine = el('path', Object.assign({ class: 'load' }, nse), p);
       this.trace = el('path', Object.assign({ class: 'trace' }, nse), p);
       box.prepend(p);
     }
 
     /**
-     * d: { t, y, iEnd, x: [t0, t1], minSpan, dec, color, limits: [values], loadT, fans: [[a, b]], msg }
+     * d: { t, y, iEnd, x: [t0, t1], minSpan, dec, color, loadT, fans: [[a, b]], msg,
+     *      lines: [{ v, label }]  dashed lines with a label (fan thresholds),
+     *      bands: [{ lo, hi, label }]  shaded horizontal bands (sensor noise),
+     *      include: [values]  kept inside the y range }
      * Returns { min, max } of the values on screen (NaN when there are none).
      */
     plot(d) {
@@ -116,11 +122,13 @@
       const has = Number.isFinite(vmin);
       W.set('msg', this.msg, null, has ? '' : (d.msg || ''));
       if (!has) {
-        ['trace', 'limits', 'loadLine', 'fans'].forEach(k => W.set(k, this[k], 'd', ''));
+        ['trace', 'limits', 'loadLine', 'fans', 'lines', 'bands'].forEach(k => W.set(k, this[k], 'd', ''));
         W.set('top', this.top, null, ''); W.set('bot', this.bot, null, '');
+        W.set('labels', this.labels, 'html', '');
         return { min: NaN, max: NaN };
       }
       let a = vmin, b = vmax;
+      for (const v of d.include || []) { if (v < a) a = v; if (v > b) b = v; }
       const pad = Math.max((b - a) * 0.15, (d.minSpan - (b - a)) / 2, 0);
       a -= pad; b += pad;
       const Y = v => r1(96 - (v - a) / (b - a) * 92);
@@ -154,6 +162,16 @@
         const xa = Math.max(0, X(fa)), xb = Math.min(600, X(fb));
         return xb > xa ? 'M' + r1(xa) + ' 0H' + r1(Math.max(xb, xa + 0.5)) + 'V100H' + r1(xa) + 'Z' : '';
       }).join(''));
+      const inside = v => v > a && v < b;
+      W.set('lines', this.lines, 'd', (d.lines || []).filter(l => inside(l.v)).map(l => 'M0 ' + Y(l.v) + 'H600').join(''));
+      W.set('bands', this.bands, 'd', (d.bands || []).map(bd => {
+        const y1 = Y(Math.min(b, bd.hi)), y0 = Y(Math.max(a, bd.lo));
+        return y0 > y1 ? 'M0 ' + y1 + 'H600V' + y0 + 'H0Z' : '';
+      }).join(''));
+      // labels: lines on the right, bands on the left, placed as a percentage of the plot height
+      const lab = (d.lines || []).filter(l => inside(l.v)).map(l => '<span class="pl line' + (l.below ? ' below' : '') + '" style="top:' + Y(l.v) + '%">' + l.label + '</span>')
+        .concat((d.bands || []).filter(bd => bd.hi > a && bd.lo < b).map(bd => '<span class="pl band" style="top:' + Y(Math.min(b, bd.hi)) + '%">' + bd.label + '</span>'));
+      W.set('labels', this.labels, 'html', lab.join(''));
       W.set('top', this.top, null, b.toFixed(d.dec));
       W.set('bot', this.bot, null, a.toFixed(d.dec));
       return { min: vmin, max: vmax };
@@ -172,7 +190,7 @@
       box.innerHTML =
         '<div class="rowhead"><span class="lbl">' + spec.name + '</span><span class="small">' + spec.unit + '</span></div>' +
         '<div class="g-body"><span data-r="frame"></span>' +
-          '<div class="g-info"><span data-r="seg"></span><span class="small" data-r="band"></span><span class="small" data-r="mm"></span></div>' +
+          '<div class="g-info"><span data-r="seg"></span><div class="g-lines" data-r="lines"></div></div>' +
         '</div>';
       const r = {};
       box.querySelectorAll('[data-r]').forEach(e => { r[e.dataset.r] = e; });
@@ -188,19 +206,24 @@
       // bar segments, bottom to top
       const top = 22, bottom = 168, gap = 2;
       const sh = (bottom - top - (SEGS - 1) * gap) / SEGS;
+      const yOf = v => bottom - Math.max(0, Math.min(1, (v - spec.lo) / (spec.hi - spec.lo))) * (bottom - top);
+      // the green range as a light stripe behind the bar
+      if (spec.band) {
+        const y1 = yOf(spec.band[1]), y0 = yOf(spec.band[0]);
+        el('rect', { class: 'g-band', x: 21, y: r1(y1), width: 34, height: r1(y0 - y1), rx: 2 }, svg);
+      }
       this.segs = [];
       for (let n = 0; n < SEGS; n++) {
         const yy = bottom - (n + 1) * sh - n * gap;
         this.segs.push(el('rect', { x: 26, y: r1(yy), width: 24, height: r1(sh), rx: 1 }, svg));
       }
-      this.y = v => bottom - Math.max(0, Math.min(1, (v - spec.lo) / (spec.hi - spec.lo))) * (bottom - top);
+      this.y = yOf;
       // ticks and their labels, on the right of the frame
       const tg = el('g', { class: 'g-ticks' }, svg);
       spec.ticks.forEach(tk => {
         const yy = r1(this.y(tk.v));
-        el('path', { d: 'M54 ' + yy + 'H82', 'stroke-width': 1.4 }, tg);
-        const tx = el('text', { x: 86, y: yy + 3.5 }, tg);
-        tx.textContent = tk.label;
+        el('path', { d: 'M54 ' + yy + 'H' + (tk.label ? 82 : 70), 'stroke-width': 1.4 }, tg);
+        if (tk.label) { const tx = el('text', { x: 86, y: yy + 3.5 }, tg); tx.textContent = tk.label; }
       });
       // status square under the bar
       this.dot = el('rect', { x: 32, y: 177, width: 12, height: 9, rx: 1.5 }, svg);
@@ -209,8 +232,8 @@
       this.readout = new Readout(r.seg, spec.digitH || 32);
     }
 
-    /** v: value (NaN for none); color: green | amber | red | off; test: light every segment */
-    set(v, color, str, aria, band, mm, test) {
+    /** v: value (NaN for none); color: green | amber | red | off; lines: HTML under the readout; test: light every segment */
+    set(v, color, str, aria, lines, test) {
       const c = COLOR[color] || COLOR.off;
       const lit = test ? SEGS : Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, (v - this.spec.lo) / (this.spec.hi - this.spec.lo))) * SEGS) : 0;
       const key = lit + '|' + c;
@@ -227,8 +250,7 @@
       }
       this.w.set('aria', this.svg, 'aria-label', aria);
       this.readout.set(str, color, aria);
-      this.w.set('band', this.r.band, null, band);
-      this.w.set('mm', this.r.mm, null, mm);
+      this.w.set('lines', this.r.lines, 'html', lines);
     }
   }
 

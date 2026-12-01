@@ -45,31 +45,13 @@ FFOE.config = {
     livePollMs: 1000,      // one reading a second, carriage return only
   },
 
+  // Condition limits (temperature, RH, dew point, ethylene, fan thresholds) live in js/thresholds.js.
+  // These are the remaining rule settings: ripening rate maths and data quality.
   rules: {
-    // Ethylene
-    ventDeltaPpb: 300,         // PLACEHOLDER: flush the pod above this rise
-    deltaCautionPpb: 500,      // PLACEHOLDER: caution above this rise
-    rateCautionPpbH: 150,      // PLACEHOLDER: "ripening fast" above this rate
     rateWindowS: 1800,         // ripening rate is measured over 30 min
     rateMinS: 600,             // need 10 min after loading before judging rate
-    accelShortS: 900,          // "speeding up" compares the last 15 min ...
-    accelLongS: 3600,          // ... with the hour before it
-    accelRatio: 1.5,
-    accelFloorPpbH: 120,
-    minHistoryS: 900,          // no venting in the first 15 min after loading
     postFanMaskS: 180,         // ignore 3 min after a fan run when measuring rate
-    hysteresis: 0.92,          // a caution clears at 92% of its limit
-    // Fan
-    fanRunS: 120,              // "a couple of minutes"
-    fanCooldownS: 600,
-    // Environment (ISS cabin range 18.3 to 26.7 C)
-    tempMinC: 18.3,
-    tempMaxC: 26.7,
-    tempWarnLowC: 10,
-    tempWarnHighC: 35,
-    rhCautionPct: 90,          // PLACEHOLDER: condensation and mould risk
-    // Data quality
-    faultLowPpb: -2000,
+    faultLowPpb: -2000,        // DGS2 readings outside this range are a sensor fault
     faultHighPpb: 20000,
     staleFactor: 5,            // data is stale after 5 missed samples
     pwrCautionDays: 1,

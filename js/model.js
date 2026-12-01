@@ -146,27 +146,21 @@
   F.Series = Series;
 
   /* ---------- Rules ---------- */
-  const COLS = ['C2H4', 'RATE', 'VENT', 'TEMP', 'RH', 'DATA', 'CAM', 'PWR'];
-  const COL_NAMES = {
-    C2H4: 'Ethylene rise', RATE: 'Ripening rate', VENT: 'Vent / fan', TEMP: 'Temperature',
-    RH: 'Humidity', DATA: 'Sensor data', CAM: 'Camera', PWR: 'Power',
-  };
+  // Flags kept by the rule set. Temperature, RH, dew point and ethylene status come from status.js.
+  const COLS = ['VENT', 'DATA', 'CAM', 'PWR'];
+  const COL_NAMES = { VENT: 'Vent / fan', DATA: 'Sensor data', CAM: 'Camera', PWR: 'Power' };
 
-  function ventDecision(series, i, pod, cfg) {
-    const R = cfg.rules;
-    if (i < 0 || series.loadT == null) return { advised: false };
-    const t = series.t[i];
-    if (t - series.loadT < R.minHistoryS) return { advised: false };
+  /*
+   * Fan / vent, as the pod firmware does it: on when ethylene reaches baseline + fanOn,
+   * off again at baseline + fanOff (thresholds.js). Real pods decide for themselves; this drives
+   * the simulated pods and the "vent advised" note for a pod with no fan.
+   */
+  function ventDecision(series, i, prev) {
+    const E = F.LIMITS.ethylene;
+    if (i < 0 || series.loadT == null || series.t[i] < series.loadT) return { advised: false };
     const d = series.delta[i];
-    if (d >= R.ventDeltaPpb) {
-      return { advised: true, reason: 'rise ' + F.fmt.signed(d) + ' ppb over vent limit ' + R.ventDeltaPpb };
-    }
-    const r15 = series.rate(i, R.accelShortS);
-    const j = series.indexAt(t - R.accelShortS);
-    const rPrev = j > 0 ? series.rate(j, R.accelLongS) : NaN;
-    if (r15 >= R.accelFloorPpbH && rPrev > 0 && r15 >= R.accelRatio * rPrev) {
-      return { advised: true, reason: 'rate ' + F.fmt.signed(r15) + ' ppb/h, ' + (r15 / rPrev).toFixed(1) + 'x the hour before' };
-    }
+    const was = !!(prev && prev.vent && prev.vent.advised);
+    if (d >= E.fanOn || (was && d > E.fanOff)) return { advised: true, reason: 'fan-on threshold ' + E.fanOn + ' ppb' };
     return { advised: false };
   }
 
@@ -180,9 +174,6 @@
     const rh = series.rh[i];
     const fan = series.fan[i];
     const rate30 = series.rate(i, R.rateWindowS);
-    const rate15 = series.rate(i, R.accelShortS);
-    const j = series.indexAt(t - R.accelShortS);
-    const ratePrev = j > 0 ? series.rate(j, R.accelLongS) : NaN;
     // Eat readiness: the higher of the rate step and the rise step, latched so it never goes back.
     let stage = null;
     if (loaded) {
@@ -193,20 +184,10 @@
       stage = Math.max(rs, ds);
       if (prev && prev.loaded && prev.stage != null) stage = Math.max(stage, prev.stage);
     }
-    // Venting only slows fruit that has not ripened yet (NIAB). At "Eat now" the answer is to eat it.
-    const vent = stage === 3 ? { advised: false, held: true } : ventDecision(series, i, pod, cfg);
-    const pf = prev ? prev.flags : {};
-    const hyst = (cur, val, thr) =>
-      (val >= thr || (cur === 'caution' && val >= thr * R.hysteresis)) ? 'caution' : 'off';
+    const vent = ventDecision(series, i, prev);
 
     const flags = {};
-    flags.C2H4 = loaded ? hyst(pf.C2H4, delta, R.deltaCautionPpb) : 'off';
-    flags.RATE = loaded && Number.isFinite(rate30) && t - series.loadT >= R.rateMinS
-      ? hyst(pf.RATE, rate30, R.rateCautionPpbH) : 'off';
     flags.VENT = (fan || vent.advised) ? 'advisory' : 'off';
-    flags.TEMP = (temp < R.tempWarnLowC || temp > R.tempWarnHighC) ? 'warning'
-      : (temp < R.tempMinC || temp > R.tempMaxC) ? 'caution' : 'off';
-    flags.RH = Number.isFinite(rh) ? hyst(pf.RH, rh, R.rhCautionPct) : 'na';
     const fault = !Number.isFinite(raw) || raw < R.faultLowPpb || raw > R.faultHighPpb;
     flags.DATA = fault ? 'warning' : 'off';
     flags.CAM = 'na';
@@ -221,7 +202,7 @@
 
     const st = {
       i, t, loaded, delta, rawDelta: series.rawDelta[i], raw, corr: series.corr[i],
-      tcorr: series.corr[i] - raw, temp, rh, fan, rate30, rate15, ratePrev, vent, flags, pwrDays, stage,
+      tcorr: series.corr[i] - raw, temp, rh, fan, rate30, vent, flags, pwrDays, stage,
     };
     if (ctx) applyContext(st, ctx);
     else finishStatus(st);
@@ -241,13 +222,8 @@
     const f = st.flags;
     let status = st.loaded ? 'Nominal' : 'Baseline', sev = st.loaded ? 'nominal' : 'idle';
     if (f.VENT === 'advisory') { status = st.fan ? 'Venting' : 'Vent advised'; sev = 'advisory'; }
-    if (f.C2H4 === 'caution') { status = 'Ethylene high'; sev = 'caution'; }
-    if (f.RATE === 'caution') { status = 'Ripening fast'; sev = 'caution'; }
-    if (f.RH === 'caution') { status = 'Humidity high'; sev = 'caution'; }
-    if (f.TEMP === 'caution') { status = 'Temp limit'; sev = 'caution'; }
     if (f.PWR === 'caution') { status = 'Battery low'; sev = 'caution'; }
     if (f.DATA === 'caution') { status = 'No data'; sev = 'caution'; }
-    if (f.TEMP === 'warning') { status = 'Temp out of range'; sev = 'warning'; }
     if (f.CAM === 'warning') { status = 'Spoilage seen'; sev = 'warning'; }
     if (f.DATA === 'warning') { status = 'Sensor fault'; sev = 'warning'; }
     st.status = status;
@@ -255,14 +231,6 @@
   }
 
   const FLAG_TEXT = {
-    C2H4: (st, R) => ['Ethylene rise ' + F.fmt.signed(st.delta) + ' ppb, limit ' + R.deltaCautionPpb,
-      'Ethylene rise back under limit (' + F.fmt.signed(st.delta) + ' ppb)'],
-    RATE: (st, R) => ['Ripening rate ' + F.fmt.signed(st.rate30) + ' ppb/h, limit ' + R.rateCautionPpbH,
-      'Ripening rate nominal (' + F.fmt.signed(st.rate30) + ' ppb/h)'],
-    TEMP: (st) => ['Sensor temperature ' + F.fmt.num(st.temp, 1) + ' C outside cabin range',
-      'Sensor temperature back in range (' + F.fmt.num(st.temp, 1) + ' C)'],
-    RH: (st, R) => ['Humidity ' + F.fmt.num(st.rh, 0) + ' %RH, limit ' + R.rhCautionPct,
-      'Humidity back under limit (' + F.fmt.num(st.rh, 0) + ' %RH)'],
     DATA: (st) => [st.flags.DATA === 'warning' ? 'Sensor reading out of range (' + F.fmt.num(st.raw, 0) + ' ppb)' : 'No new sensor data',
       'Sensor data nominal'],
     PWR: (st) => ['Battery estimate under 1 day', 'Battery estimate nominal'],
@@ -281,23 +249,19 @@
         ' C (' + b.n + ' samples)');
     }
 
-    // Eat readiness steps
-    if (st.loaded && st.stage != null && (!prev || prev.stage == null || st.stage > prev.stage) && st.stage > 0) {
-      const sg = cfg.eat.stages[st.stage];
-      add(st.stage === 3 ? 'ADVS' : 'INFO', 'Readiness: ' + sg.label.toLowerCase());
-    }
+    // The log records what changed in the pod. Readiness (when to eat) lives on the panel, not here.
 
     // Fan and vent advice
     const pFan = prev ? prev.fan : 0;
     if (st.fan && !pFan) {
-      add('ADVS', 'Fan on ' + R.fanRunS + ' s: ' + ((prev && prev.vent.reason) || 'manual'));
+      add('ADVS', 'Fan on at ' + F.fmt.signed(prev ? prev.delta : st.delta) + ' ppb (fan-on threshold ' + F.LIMITS.ethylene.fanOn + ')');
     } else if (!st.fan && pFan) {
-      add('INFO', 'Fan off. Rise now ' + F.fmt.signed(st.delta) + ' ppb');
+      add('INFO', 'Fan off at ' + F.fmt.signed(st.delta) + ' ppb (fan-off threshold ' + F.LIMITS.ethylene.fanOff + ')');
     }
     if (!pod.fan) {
       const pAdv = prev ? prev.vent.advised : false;
-      if (st.vent.advised && !pAdv) add('ADVS', 'Vent advised: ' + st.vent.reason + '. No fan fitted');
-      if (!st.vent.advised && pAdv) add('INFO', st.vent.held ? 'Vent no longer needed: ready to eat' : 'Vent no longer advised');
+      if (st.vent.advised && !pAdv) add('ADVS', 'Vent advised at ' + F.fmt.signed(st.delta) + ' ppb (fan-on threshold ' + F.LIMITS.ethylene.fanOn + '). No fan fitted');
+      if (!st.vent.advised && pAdv) add('INFO', 'Vent no longer advised at ' + F.fmt.signed(st.delta) + ' ppb');
     }
 
     for (const col of COLS) {

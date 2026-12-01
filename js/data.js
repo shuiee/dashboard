@@ -92,9 +92,9 @@
    * halved it in about two minutes).
    */
   const PROFILES = {
-    apple: { emit: h => 165 + 14 * h, rhMax: 74, baseRaw: -96, tOff: 0.15, seed: 11 },
-    tomato: { emit: h => 25 + 22 * h, rhMax: 80, baseRaw: -182, tOff: -0.1, seed: 23 },
-    avocado: { emit: h => 25 + 560 / (1 + Math.exp(-(h - 2.4) * 2.0)), rhMax: 71, baseRaw: -214, tOff: 0.05, seed: 37 },
+    apple: { emit: h => 165 + 14 * h, rhMax: 91, baseRaw: -96, tOff: 0.15, seed: 11 },
+    tomato: { emit: h => 25 + 22 * h, rhMax: 93, baseRaw: -182, tOff: -0.1, seed: 23 },
+    avocado: { emit: h => 25 + 560 / (1 + Math.exp(-(h - 2.4) * 2.0)), rhMax: 89, baseRaw: -214, tOff: 0.05, seed: 37 },
   };
 
   function cabinTemp(t, off, ph) {
@@ -103,23 +103,22 @@
 
   function simulatePod(cfg, pod, durationS) {
     const P = PROFILES[pod.profile];
-    const R = cfg.rules;
     const rng = mulberry32(P.seed);
     const S = new F.Series(cfg);
     const dt = cfg.run.sampleS, n = Math.floor(durationS / dt);
     const kLeak = 1 / (8 * 3600), kFan = Math.LN2 / 90;
-    let C = 0, rh = 42, fanUntil = -1, cooldownUntil = -1, based = false, prevSt = null;
+    let C = 0, rh = 84, fanOn = false, based = false, prevSt = null;
 
     for (let k = 0; k <= n; k++) {
       const t = k * dt;
-      const fan = t < fanUntil;
+      const fan = fanOn;
       if (t >= pod.loadT) {
         const E = P.emit((t - pod.loadT) / 3600) / 3600;
         C += (E - (kLeak + (fan ? kFan : 0)) * C) * dt;
       }
       const temp = cabinTemp(t, P.tOff, P.seed) + gauss(rng) * 0.01;
-      const rhTarget = fan ? 46 : (t >= pod.loadT ? P.rhMax : 42);
-      rh += (rhTarget - rh) * (dt / (fan ? 240 : 1500));
+      const rhTarget = (t >= pod.loadT ? P.rhMax : 84) - (fan ? 3 : 0); // a sealed pod stays humid; the fan dries it a little
+      rh += (rhTarget - rh) * (dt / 1500);
       const raw = P.baseRaw + C + 120 * (temp - 22.85) + gauss(rng) * 1.0;
       const i = S.push({ t, raw, temp, rh: rh + gauss(rng) * 0.15, fan: fan ? 1 : 0 });
 
@@ -127,14 +126,9 @@
         S.setBaseline(pod.loadT - 250, pod.loadT - 5, pod.loadT);
         based = true;
       }
-      // Same rule the console shows: the pod decides, then the fan runs on the next samples.
+      // Like the firmware: fan on at baseline + fanOn, off at baseline + fanOff (thresholds.js)
       if (based) prevSt = F.rules.evaluate(S, i, pod, cfg, prevSt, null);
-      if (based && pod.fan && !fan && t >= cooldownUntil) {
-        if (prevSt.vent.advised) {
-          fanUntil = t + R.fanRunS + 0.001;
-          cooldownUntil = fanUntil + R.fanCooldownS;
-        }
-      }
+      fanOn = !!(based && pod.fan && prevSt.vent.advised);
     }
     return S;
   }

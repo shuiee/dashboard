@@ -42,17 +42,22 @@
   <!-- the screen: five blocks -->
   <div class="screen" id="screen">
 
-    <section class="blk events" aria-labelledby="hEv">
-      <div class="rowhead"><span class="lbl" id="hEv">EVENTS · <span id="evPod">POD 01</span></span></div>
-      <ol class="evlist" id="evList" aria-live="polite"></ol>
+    <section class="blk events" aria-label="Condition and events">
+      <div class="rowhead"><span class="lbl">CONDITION · <span id="condPod">POD 01</span></span></div>
+      <ul class="reasons" id="reasons" aria-live="polite"></ul>
+      <div class="rowhead ev-head"><span class="lbl sm" id="hEv">EVENTS</span></div>
+      <ol class="evlist" id="evList"></ol>
     </section>
 
     <div class="mid">
-      <div class="lamps" aria-label="Sensor lamps" id="lamps"></div>
+      <div class="condbar" id="condBar" data-s="-1" role="status">
+        <span class="cond-word" id="condWord">NO DATA</span>
+        <div class="lamps" aria-label="Status of each measure" id="lamps"></div>
+      </div>
       <section class="blk eth" aria-labelledby="hEth">
-        <div class="rowhead"><span class="lbl" id="hEth">ETHYLENE C2H4</span><span class="small" id="ethNote">RISE ABOVE BASELINE</span></div>
-        <div class="readout big"><span id="ethSeg"></span><span class="unit">ppb</span></div>
-        <span class="small" id="ethSub"></span>
+        <div class="rowhead"><span class="lbl" id="hEth">DGS2 ETHYLENE EQUIVALENT</span><span class="small">ABOVE BASELINE · 1 MIN AVG</span></div>
+        <div class="readout big"><span id="ethSeg"></span><span class="unit">ppb</span><span class="small st-word" id="ethWord"></span></div>
+        <span class="small multiline" id="ethLim"></span>
         <span class="small" id="ethMm"></span>
       </section>
     </div>
@@ -60,11 +65,12 @@
     <section class="blk gauges" aria-label="Temperature and humidity">
       <div class="gauge" id="gTemp"></div>
       <div class="gauge" id="gRh"></div>
+      <div class="limits" id="limits"></div>
     </section>
 
     <section class="blk graph" aria-labelledby="hGraph">
       <div class="rowhead">
-        <span class="lbl" id="hGraph">ETHYLENE LOG · PPB</span>
+        <span class="lbl" id="hGraph">ETHYLENE LOG · PPB ABOVE BASELINE</span>
         <span class="win" role="group" aria-label="Time window" id="winSeg">
           <span class="small">LAST</span>
           <button type="button" class="tx" data-win="600" aria-pressed="false">10 MIN</button>
@@ -88,7 +94,7 @@
     </section>
 
     <section class="blk holo" aria-labelledby="hHolo">
-      <div class="rowhead"><span class="lbl" id="hHolo">VESPER <span id="holoPod">POD 01</span></span><span class="small" id="holoState"></span></div>
+      <div class="rowhead"><span class="lbl" id="hHolo">VESPER HOLOGRAM</span><span class="small" id="holoState"></span></div>
       <div class="holo-view" id="holo" role="img" aria-label="Hologram of the pod"></div>
     </section>
   </div>
@@ -131,8 +137,10 @@
 <div class="drop" id="drop" hidden><p>Drop the logging script CSV to replay it as POD-1</p></div>
 
 <script src="js/config.js"></script>
+<script src="js/thresholds.js"></script>
 <script src="js/feeds.js"></script>
 <script src="js/model.js"></script>
+<script src="js/status.js"></script>
 <script src="js/data.js"></script>
 <script src="js/charts.js"></script>
 <script src="js/pod.js"></script>

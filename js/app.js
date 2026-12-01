@@ -45,6 +45,7 @@
       cfg: pc, label, series, states: tl.states, events: tl.events,
       rateArr: tl.states.map(s => s.rate30),
       iv: F.rules.intervals(series, tl.states, series.length - 1, pc.fan),
+      cond: new F.status.Conditions(series, pc.id, 0).update(),
     };
   }
 
@@ -68,7 +69,7 @@
   }
 
   function mergeEvents() {
-    S.events = [].concat.apply([], S.pods.map(P => P.events)).sort((a, b) => a.t - b.t);
+    S.events = [].concat.apply([], S.pods.map(P => P.events.concat(P.cond.events))).sort((a, b) => a.t - b.t);
   }
 
   /* ================= live ================= */
@@ -87,12 +88,15 @@
         series: new F.Series(cfg, cfg.cloud.pushS), states: [], events: [], rateArr: [],
         live: true, prev: null, onset: {}, stale: false, meta: {}, ready: false, lastLoadT: undefined,
       };
+      LP.cond = new F.status.Conditions(LP.series, pc.id, 0);
       S.live.pods[k] = LP;
       F.feeds.start(cfg, pc.id, {
         onStatus: (state, msg) => onLiveStatus(LP, state, msg),
         onMeta: meta => onLiveMeta(LP, meta),
         onHistory: list => onLiveHistory(LP, list),
         onReading: r => onLiveReading(LP, r),
+        // chilling time from readings older than the loaded history, so the counter never resets
+        onChillBefore: secs => { LP.cond.setChillBefore(secs); LP.cond.update(); S.evSig = null; S.dirty = true; },
       }).then(feed => { LP.feed = feed; });
     });
     if (!Object.keys(S.live.pods).length) onLiveStatus(null, 'setup', 'No pod has live: true in js/config.js');
@@ -101,10 +105,22 @@
   const liveNow = () => (F.feeds.serverNow() - (S.live && S.live.originMs != null ? S.live.originMs : F.feeds.serverNow())) / 1000;
   const liveT = ms => (ms - S.live.originMs) / 1000;
 
+  /*
+   * The live connection sometimes drops for a moment while it joins or reconnects. The plate shows
+   * OFFLINE at once, but the log (and master caution) only records a drop that lasts 10 seconds.
+   */
   function onLiveStatus(LP, state, msg) {
     const L = S.live;
-    if (L.conn !== state && L.conn && S.mode === 'live' && (state === 'offline' || (state === 'online' && L.conn === 'offline'))) {
-      logSys(state === 'offline' ? 'CAUT' : 'INFO', state === 'offline' ? 'Lost connection to the database' : 'Connection restored', LP && LP.cfg.id);
+    const pod = LP && LP.cfg.id;
+    if (state === 'offline' && L.conn !== 'offline' && !L.dropTimer) {
+      L.dropTimer = setTimeout(() => {
+        L.dropTimer = null;
+        if (L.conn === 'offline' && S.mode === 'live') { L.dropLogged = true; logSys('CAUT', 'Lost connection to the database', pod); }
+      }, 10000);
+    }
+    if (state === 'online') {
+      clearTimeout(L.dropTimer); L.dropTimer = null;
+      if (L.dropLogged) { L.dropLogged = false; logSys('INFO', 'Connection restored', pod); }
     }
     L.conn = state;
     L.msg = msg || '';
@@ -139,6 +155,7 @@
     LP.states.push(st);
     LP.rateArr.push(st.rate30);
     LP.prev = st;
+    LP.cond.update();
     S.dirty = true;
   }
 
@@ -163,6 +180,7 @@
     LP.rateArr = tl.states.map(s => s.rate30);
     LP.prev = tl.states[tl.states.length - 1] || null;
     LP.onset = LP.prev ? Object.assign({}, LP.prev.onset) : {};
+    LP.cond.update();
     S.evSig = null;
     S.dirty = true;
   }
@@ -200,7 +218,7 @@
       const stale = S.mode === 'live' && t - P.series.lastT > R.staleFactor * P.series.nominalDt;
       if (stale) st = F.rules.applyContext(Object.assign({}, st), { stale });
     }
-    return { pc: P.cfg || pc, P, i, st, now: t };
+    return { pc: P.cfg || pc, P, i, st, now: t, cond: P.cond.at(i) };
   }
 
   /** 'wait' | 'soon' | 'ready' | 'now' | 'spoiled', or null when nothing is loaded. */
@@ -237,27 +255,42 @@
   const setHtml = (el, s) => { if (el._h !== s) { el._h = s; el.innerHTML = s; } };
   const setAttr = (el, a, v) => { if (el.getAttribute(a) !== v) el.setAttribute(a, v); };
 
+  const L = F.LIMITS, ST = F.status;
+  const estTag = path => (F.LIMITS_EST.includes(path) ? ' <span class="est">est.</span>' : '');
+
   function buildScreen() {
-    S.ethSeg = new F.charts.Readout($('ethSeg'), 92);
+    S.ethSeg = new F.charts.Readout($('ethSeg'), 76);
     S.trace = new F.charts.Trace($('ethPlot'));
     S.gTemp = new F.charts.Gauge($('gTemp'), {
-      name: 'TEMPERATURE', unit: '°C', lo: R.tempWarnLowC, hi: R.tempWarnHighC,
-      ticks: [{ v: R.tempMaxC, label: String(R.tempMaxC) }, { v: R.tempMinC, label: String(R.tempMinC) }],
+      name: 'TEMPERATURE', unit: '°C', lo: -5, hi: 35, band: L.temp.green,
+      ticks: [L.temp.redAbove, L.temp.green[1], L.temp.green[0], L.temp.freezeBelow].map(v => ({ v, label: String(v) })),
     });
     S.gRh = new F.charts.Gauge($('gRh'), {
-      name: 'HUMIDITY', unit: '%RH', lo: 0, hi: 100,
-      ticks: [{ v: R.rhCautionPct, label: String(R.rhCautionPct) }, { v: 50, label: '50' }],
+      name: 'HUMIDITY', unit: '%RH', lo: 70, hi: 100, band: L.rh.green,
+      ticks: [{ v: L.rh.redAbove, label: '' }, { v: L.rh.green[1], label: String(L.rh.green[1]) }, { v: L.rh.green[0], label: String(L.rh.green[0]) }, { v: L.rh.redBelow, label: String(L.rh.redBelow) }],
     });
     S.pod = new F.Pod($('holo'));
+    // lamps: one per measure, plus the fan
     const box = $('lamps');
     S.lampEls = {};
-    [['c2h4', 'C2H4'], ['trh', 'T/RH'], ['fan', 'FAN']].forEach(([key, label]) => {
+    [['temp', 'TEMP'], ['rh', 'RH'], ['dew', 'DEW'], ['eth', 'C2H4'], ['fan', 'FAN']].forEach(([key, label]) => {
       const d = document.createElement('div');
       d.className = 'lampx';
       d.innerHTML = '<span class="lamp" aria-hidden="true"></span><span>' + label + '</span>';
       box.appendChild(d);
       S.lampEls[key] = { lamp: d.firstChild, wrap: d, label };
     });
+    // the limits in use, with est. tags, and where they come from
+    $('limits').innerHTML =
+      '<p><b>T</b> GREEN ' + L.temp.green[0] + '-' + L.temp.green[1] + ' °C · RED &gt;' + L.temp.redAbove + ' ' + L.temp.redAboveSustainMin + ' MIN, &lt;' +
+        L.temp.chillBelow + ' ' + L.temp.chillRedAfterH + ' H TOTAL' + estTag('temp.chillRedAfterH') + ', &lt;' + L.temp.freezeBelow + '</p>' +
+      '<p><b>RH</b> GREEN ' + L.rh.green[0] + '-' + L.rh.green[1] + '% · RED &lt;' + L.rh.redBelow + ' ' + L.rh.redBelowSustainMin + ' MIN' + estTag('rh.redBelowSustainMin') +
+        ', &gt;' + L.rh.redAbove + ' ' + L.rh.redAboveSustainMin / 60 + ' H' + estTag('rh.redAboveSustainMin') + '</p>' +
+      '<p><b>DEW</b> RED MARGIN &lt;' + L.dewPointMargin.redBelow + ' °C · AMBER &lt;' + L.dewPointMargin.amberBelow + estTag('dewPointMargin.amberBelow') +
+        ' · HOLD ' + L.debounceMin + ' MIN' + estTag('debounceMin') + '</p>' +
+      '<p class="src">' + F.LIMITS_SOURCE + '</p>';
+    $('ethLim').innerHTML = 'AMBER &gt;' + L.ethylene.amberAbove + ' · RED &gt;' + L.ethylene.redAbove + ' FOR ' + L.ethylene.redSustainMin + ' MIN' +
+      estTag('ethylene.redSustainMin') + ' · FAN ON +' + L.ethylene.fanOn + ' / OFF +' + L.ethylene.fanOff;
   }
 
   function buildPodKeys() {
@@ -305,81 +338,108 @@
 
   const padTo = (s, w) => (s.length < w ? ' '.repeat(w - s.length) + s : s);
 
-  /** Colours of the three readings: green in band, amber out of band, red on a fault, off without data. */
+  /** Colour of each measure and of the pod, from its condition status (status.js). */
   function colorsOf(v) {
-    if (v.offline || !v.st) return { eth: 'off', temp: 'off', rh: 'off' };
-    const st = v.st, f = st.flags;
-    return {
-      eth: f.DATA === 'warning' ? 'red' : (f.C2H4 === 'caution' || st.delta >= R.ventDeltaPpb) ? 'amber' : 'green',
-      temp: f.TEMP === 'warning' ? 'red' : f.TEMP === 'caution' ? 'amber' : 'green',
-      rh: !Number.isFinite(st.rh) ? 'off' : f.RH === 'caution' ? 'amber' : 'green',
-    };
+    const c = !v.offline && v.cond;
+    const col = k => (c ? ST.COLOR[c.m[k].s] : 'off');
+    return { temp: col('temp'), rh: col('rh'), dew: col('dew'), eth: col('eth'), pod: c ? ST.COLOR[c.overall] : 'off' };
   }
 
-  /** Ethylene: the big readout and the live graph. */
+  /** Ethylene above baseline for every sample: the configured pod baseline, or the load-mark one. */
+  function ethSeries(P) {
+    const B = F.POD_BASELINE_PPB[P.cfg.id];
+    if (typeof B !== 'number') return P.series.delta;
+    if (!P._eth || P._eth.n !== P.series.length || P._eth.B !== B) P._eth = { n: P.series.length, B, y: P.series.raw.map(r => r - B) };
+    return P._eth.y;
+  }
+
+  const word = (k, c) => (c ? ST.WORD[c.m[k].s] : 'NO DATA');
+  const colorSpan = (color, text) => '<span class="c-' + color + '">' + text + '</span>';
+
+  /** Ethylene: the big readout (1 minute average above baseline) and the live graph. */
   function renderEth(v, cols) {
-    const t = v.now;
+    const t = v.now, c = v.cond;
     const w = windowOf(v.P, t);
     setText($('ax0'), w.axis[0]); setText($('ax1'), w.axis[1]); setText($('ax2'), w.axis[2]);
-    const none = v.offline || !v.P || !v.P.series.length || !v.st;
+    const none = v.offline || !v.P || !v.P.series.length || !c || !Number.isFinite(c.E);
     let r = { min: NaN, max: NaN };
+    const E = L.ethylene;
     if (none) {
       S.trace.plot({ x: w.x, iEnd: -1, msg: liveEmptyMsg(v) });
     } else {
       const s = v.P.series, iEnd = s.indexAt(t);
       r = S.trace.plot({
-        t: s.t, y: s.delta, iEnd, x: w.x, minSpan: 80, dec: 0, color: cols.eth === 'off' ? 'green' : cols.eth,
-        limits: [R.ventDeltaPpb, R.deltaCautionPpb], loadT: s.loadT, fans: clipIntervals(v.P, iEnd, t).on,
+        t: s.t, y: ethSeries(v.P), iEnd, x: w.x, minSpan: 80, dec: 0, color: cols.eth === 'off' ? 'green' : cols.eth,
+        loadT: s.loadT, fans: clipIntervals(v.P, iEnd, t).on, include: [0, E.fanOn + 15],
+        lines: [{ v: E.fanOn, label: 'FAN ON +' + E.fanOn }, { v: E.fanOff, label: 'FAN OFF +' + E.fanOff, below: true }],
+        bands: [{ lo: 0, hi: E.noiseBand, label: 'WITHIN SENSOR NOISE' }],
       });
     }
     if (S.test) S.ethSeg.set('8888', 'green', 'Lamp test');
     else if (none) S.ethSeg.set('----', 'off', 'Ethylene, no data');
     else {
-      const d = Math.max(-999, Math.min(9999, Math.round(v.st.delta)));
-      S.ethSeg.set(padTo(String(d), 4), cols.eth, 'Ethylene rise ' + d + ' ppb');
+      const d = Math.max(-999, Math.min(9999, Math.round(c.E)));
+      S.ethSeg.set(padTo(String(d), 4), cols.eth, 'DGS2 ethylene equivalent, ' + d + ' ppb above baseline, ' + word('eth', c));
     }
-    const st = v.st;
-    setText($('ethSub'), none ? (v.noSensor ? 'NO SENSOR' : 'NO SIGNAL')
-      : st.loaded ? 'RATE ' + (Number.isFinite(st.rate30) ? fmt.signed(st.rate30) + ' PPB/H' : '--') + ' · VENT AT ' + R.ventDeltaPpb
-      : 'BASELINE · NOT LOADED');
+    setHtml($('ethWord'), S.test ? '' : colorSpan(cols.eth, none ? (v.noSensor ? 'NO SENSOR' : 'NO SIGNAL') : word('eth', c)));
     setText($('ethMm'), 'MIN ' + fmt.num(r.min, 0) + ' · MAX ' + fmt.num(r.max, 0) + ' · ' + (S.win ? w.axis[0].slice(1) : 'ALL'));
   }
 
-  /** Temperature and humidity bar gauges, with min and max over the time window. */
+  /** Temperature and humidity gauges: value, status, chilling time, dew point and the sensor note. */
   function renderGauges(v, cols) {
-    const none = v.offline || !v.st;
-    let tMin = NaN, tMax = NaN, hMin = NaN, hMax = NaN;
-    if (!none) {
-      const s = v.P.series, t = v.now, x0 = S.win ? t - S.win : -Infinity;
-      for (let i = s.indexAt(t); i >= 0 && s.t[i] >= x0; i--) {
-        const a = s.temp[i], b = s.rh[i];
-        if (Number.isFinite(a)) { tMin = Math.min(Number.isFinite(tMin) ? tMin : a, a); tMax = Math.max(Number.isFinite(tMax) ? tMax : a, a); }
-        if (Number.isFinite(b)) { hMin = Math.min(Number.isFinite(hMin) ? hMin : b, b); hMax = Math.max(Number.isFinite(hMax) ? hMax : b, b); }
-      }
+    const c = !v.offline && v.cond;
+    const tOk = c && Number.isFinite(c.T), hOk = c && Number.isFinite(c.H);
+    const tStr = S.test ? '88.8' : tOk ? padTo(c.T.toFixed(1), 4) : '--.-';
+    const hStr = S.test ? '88.8' : hOk ? padTo(c.H.toFixed(1), 4) : '--.-';
+    const line = (cls, html) => '<span class="small ' + cls + '">' + html + '</span>';
+    const tLines = c ? line('', colorSpan(cols.temp, word('temp', c))) +
+      line('', 'CHILL &lt;' + L.temp.chillBelow + ' °C: ' + (c.chillS < 60 ? 'NONE' : ST.dur(c.chillS).toUpperCase())) : '';
+    const hLines = c ? line('', colorSpan(cols.rh, word('rh', c))) +
+      line('', colorSpan(cols.dew, 'DEW ' + (Number.isFinite(c.dp) ? c.dp.toFixed(1) + ' °C' : '--'))) +
+      line('', colorSpan(cols.dew, 'MARGIN ' + (Number.isFinite(c.margin) ? c.margin.toFixed(1) + ' °C' : '--'))) +
+      (c.sensorNote ? line('g-note', 'SENSOR NEAR ITS RATED LIMIT, READING LESS RELIABLE') : '') : '';
+    S.gTemp.set(tOk ? c.T : NaN, S.test ? 'green' : cols.temp, tStr,
+      tOk ? 'Temperature ' + c.T.toFixed(1) + ' C, ' + word('temp', c) : 'Temperature, no data', tLines, S.test);
+    S.gRh.set(hOk ? c.H : NaN, S.test ? 'green' : cols.rh, hStr,
+      hOk ? 'Humidity ' + c.H.toFixed(1) + ' percent, ' + word('rh', c) : 'Humidity, no data', hLines, S.test);
+  }
+
+  /** The pod's overall status, its four measures and the reasons, worst first. */
+  function renderCondition(v, cols) {
+    const c = !v.offline && v.cond;
+    const s = S.test ? ST.GREEN : c ? c.overall : ST.NONE;
+    const words = { [ST.GREEN]: 'GREEN · IDEAL', [ST.AMBER]: 'AMBER · AGEING FASTER THAN IDEAL', [ST.RED]: 'RED · DAMAGE LIKELY', [ST.NONE]: 'NO DATA' };
+    setAttr($('condBar'), 'data-s', String(s));
+    setText($('condWord'), words[s]);
+    const Lm = S.lampEls;
+    for (const k of ST.MEASURES) {
+      const col = S.test ? 'green' : cols[k] === 'off' ? '' : cols[k];
+      setAttr(Lm[k].lamp, 'data-c', col);
+      setAttr(Lm[k].wrap, 'aria-label', ST.NAMES[k] + ' ' + (c ? word(k, c) : 'no data'));
     }
-    const st = v.st || {};
-    const tStr = S.test ? '88.8' : none ? '--.-' : padTo(fmt.num(st.temp, 1), 4);
-    const hStr = S.test ? '88.8' : none || !Number.isFinite(st.rh) ? '--.-' : padTo(st.rh.toFixed(1), 4);
-    S.gTemp.set(none ? NaN : st.temp, S.test ? 'green' : cols.temp, tStr,
-      none ? 'Temperature, no data' : 'Temperature ' + fmt.num(st.temp, 1) + ' C',
-      'BAND ' + R.tempMinC + '-' + R.tempMaxC, 'MIN ' + fmt.num(tMin, 1) + ' MAX ' + fmt.num(tMax, 1), S.test);
-    S.gRh.set(none ? NaN : st.rh, S.test ? 'green' : cols.rh, hStr,
-      none || !Number.isFinite(st.rh) ? 'Humidity, no data' : 'Humidity ' + st.rh.toFixed(1) + ' percent',
-      'LIMIT ' + R.rhCautionPct, 'MIN ' + fmt.num(hMin, 1) + ' MAX ' + fmt.num(hMax, 1), S.test);
+    const vs = ventState(v);
+    const fan = S.test ? 'blue' : vs === 'FAN ON' ? 'blue' : vs === 'VENT NEEDED' ? 'amber' : '';
+    setAttr(Lm.fan.lamp, 'data-c', fan);
+    setAttr(Lm.fan.wrap, 'aria-label', 'Fan ' + (fan === 'blue' ? 'on' : fan === 'amber' ? 'vent needed' : 'off'));
+    setText($('condPod'), 'POD ' + pad2(S.sel + 1));
+    const list = c ? ST.reasons(c) : [];
+    const html = !c ? '<li class="rs none">' + (v.noSensor ? 'NO SENSOR ON THIS POD' : 'NO READINGS YET') + '</li>'
+      : list.length ? list.map(x => '<li class="rs" data-s="' + x.s + '" title="' + x.text.replace(/"/g, '&quot;') + '"><span class="lamp sm" data-c="' + ST.COLOR[x.s] + '"></span><span>' + x.text + '</span></li>').join('')
+      : '<li class="rs none"><span class="lamp sm" data-c="green"></span><span>All four measures in the green</span></li>';
+    setHtml($('reasons'), html);
   }
 
   function renderHolo(v, cols) {
     const stage = stageOf(v);
-    const word = v.noSensor ? 'NO SENSOR' : v.offline ? 'NO SIGNAL' : !v.st ? 'NO DATA' : !v.st.loaded ? 'EMPTY'
+    const wordS = v.noSensor ? 'NO SENSOR' : v.offline ? 'NO SIGNAL' : !v.st ? 'NO DATA' : !v.st.loaded ? 'EMPTY'
       : stage === 'spoiled' ? 'CHECK' : cfg.eat.stages[v.st.stage].word.toUpperCase();
     const vs = ventState(v);
     S.pod.update({
-      id: 'POD ' + pad2(S.sel + 1), word, on: S.power, test: S.test,
-      gas: v.st && !v.offline ? v.st.delta : NaN, color: S.test ? 'green' : cols.eth,
+      id: 'POD ' + pad2(S.sel + 1), word: wordS, on: S.power, test: S.test,
+      gas: v.cond && !v.offline ? v.cond.E : NaN, color: S.test ? 'green' : cols.eth,
       fan: S.test || vs === 'FAN ON', vent: vs === 'VENT NEEDED', noFan: !v.pc.fan,
     });
-    setText($('holoPod'), 'POD ' + pad2(S.sel + 1));
-    setText($('holoState'), word);
+    setText($('holoState'), wordS);
   }
 
   function renderStatus(v, rank) {
@@ -422,33 +482,15 @@
     setText($('unitSensor'), cfg.sensor.model + (LP && LP.meta.serial ? ' · SN ' + LP.meta.serial : ''));
   }
 
-  function renderLamps(v, cols) {
-    const L = S.lampEls;
-    const worst = (a, b) => (a === 'red' || b === 'red' ? 'red' : a === 'amber' || b === 'amber' ? 'amber' : a === 'green' || b === 'green' ? 'green' : '');
-    let c2h4 = cols.eth === 'off' ? '' : cols.eth;
-    let trh = worst(cols.temp === 'off' ? '' : cols.temp, cols.rh === 'off' ? '' : cols.rh);
-    const vs = ventState(v);
-    let fan = vs === 'FAN ON' ? 'blue' : vs === 'VENT NEEDED' ? 'amber' : '';
-    if (S.test) { c2h4 = trh = 'green'; fan = 'blue'; }
-    setAttr(L.c2h4.lamp, 'data-c', c2h4);
-    setAttr(L.trh.lamp, 'data-c', trh);
-    setAttr(L.fan.lamp, 'data-c', fan);
-    const word = c => (c === 'green' ? 'normal' : c === 'amber' ? 'caution' : c === 'red' ? 'warning' : c === 'blue' ? 'on' : 'off');
-    setAttr(L.c2h4.wrap, 'aria-label', 'Ethylene lamp ' + word(c2h4));
-    setAttr(L.trh.wrap, 'aria-label', 'Temperature and humidity lamp ' + word(trh));
-    setAttr(L.fan.wrap, 'aria-label', 'Fan lamp ' + (fan === 'amber' ? 'vent needed' : word(fan)));
-  }
-
   function renderPodKeys(views, rank) {
-    const lampOf = { wait: '', soon: 'dim', ready: 'green', now: 'amber', spoiled: 'red' };
+    // each key's lamp is that pod's overall condition: green, amber or red
     views.forEach((v, k) => {
       const b = S.podEls[k];
-      const stage = stageOf(v);
+      const col = colorsOf(v).pod;
       setAttr(b, 'aria-selected', String(k === S.sel));
-      setAttr(b.firstChild, 'data-c', S.test ? 'green' : (stage ? lampOf[stage] : ''));
-      const word = v.noSensor ? 'No sensor' : v.offline ? 'No signal' : !v.st ? 'No data' : !v.st.loaded ? 'Empty'
-        : stage === 'spoiled' ? 'Check' : cfg.eat.stages[v.st.stage].word;
-      const label = 'POD ' + pad2(k + 1) + ': ' + word + (rank[k] ? ', eat ' + ordinal(rank[k]).toLowerCase() : '');
+      setAttr(b.firstChild, 'data-c', S.test ? 'green' : col === 'off' ? '' : col);
+      const cond = v.noSensor ? 'no sensor' : v.offline ? 'no signal' : v.cond ? ST.WORD[v.cond.overall].toLowerCase() : 'no data';
+      const label = 'POD ' + pad2(k + 1) + ': condition ' + cond + (rank[k] ? ', eat ' + ordinal(rank[k]).toLowerCase() : '');
       setAttr(b, 'aria-label', label);
       setAttr(b, 'title', label);
     });
@@ -461,14 +503,13 @@
       return S.events.slice(0, lo);
     }
     if (!S.live) return [];
-    return [].concat.apply(S.live.sysEvents, Object.values(S.live.pods).map(LP => LP.events)).sort((a, b) => a.t - b.t);
+    return [].concat.apply(S.live.sysEvents, Object.values(S.live.pods).map(LP => LP.events.concat(LP.cond.events))).sort((a, b) => a.t - b.t);
   }
 
   function renderEvents(all) {
     const id = cfg.pods[S.sel].id;
     const list = all.filter(e => e.pod === id);
     const sig = S.mode + ':' + id + ':' + list.length + ':' + S.runStartMs;
-    setText($('evPod'), 'POD ' + pad2(S.sel + 1));
     if (sig === S.evSig) return;
     S.evSig = sig;
     const ol = $('evList');
@@ -546,11 +587,11 @@
     const events = currentEvents();
     renderPlates();
     renderStatus(v, rank);
-    const cols = S.test ? { eth: 'green', temp: 'green', rh: 'green' } : colorsOf(v);
+    const cols = S.test ? { eth: 'green', temp: 'green', rh: 'green', dew: 'green', pod: 'green' } : colorsOf(v);
+    renderCondition(v, cols);
     renderEth(v, cols);
     renderGauges(v, cols);
     renderHolo(v, cols);
-    renderLamps(v, cols);
     renderPodKeys(views, rank);
     renderEvents(events);
     renderMaster(events);
