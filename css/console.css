@@ -58,25 +58,55 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .st-side { font-size: 15px; color: var(--label); letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #stPod { text-align: right; }
 .st-clock { font-size: 20px; letter-spacing: 0.08em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.st-win { display: flex; gap: 8px; align-items: baseline; }
-.win { display: inline-flex; gap: 2px; }
 .tx { background: none; border: 0; padding: 2px 4px; color: var(--off); cursor: pointer; letter-spacing: 0.08em; }
 .tx:hover { color: var(--label); }
 .tx[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 -1px 0 var(--ink); }
 
-/* ---------- live logs ---------- */
-.logs { position: absolute; left: 140px; top: 150px; width: 624px; display: flex; flex-direction: column; gap: 14px; }
-.log { display: flex; gap: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
-.log.eth { height: 196px; } .log.temp, .log.rh { height: 154px; }
-.log-info { width: 178px; flex: none; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* ---------- the screen: events | lamps + ethylene | gauges, then graph | hologram ---------- */
+.screen {
+  position: absolute; left: 140px; top: 150px; width: 1096px; height: 540px;
+  display: grid; grid-template-columns: 212px 396px minmax(0, 1fr); grid-template-rows: 258px minmax(0, 1fr); gap: 16px 30px;
+}
+.blk { min-width: 0; min-height: 0; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.rowhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .lbl { font-size: 15px; color: var(--label); letter-spacing: 0.12em; white-space: nowrap; }
+.lbl.sm { font-size: 13px; }
+.small { font-size: 13px; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .readout { display: flex; align-items: flex-end; gap: 8px; }
 .readout svg { display: block; overflow: visible; }
 .seg-ghost { opacity: 0.09; }
 .unit { font-size: 16px; color: var(--label); padding-bottom: 2px; }
-.small { font-size: 13px; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.log-plot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+/* events */
+.events { grid-column: 1; grid-row: 1; }
+.evlist { list-style: none; margin: 0; padding: 0; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.ev { font-size: 13px; line-height: 1.4; color: var(--label); }
+.ev .tm { display: block; color: var(--off); font-variant-numeric: tabular-nums; }
+.ev .tx2 { display: block; }
+.ev[data-sev="CAUT"] .tx2, .ev[data-sev="CAUT"] .tm { color: var(--amber); }
+.ev[data-sev="WARN"] .tx2, .ev[data-sev="WARN"] .tm { color: var(--red); }
+.ev-empty { font-size: 13px; color: var(--off); line-height: 1.5; }
+
+/* lamps and the ethylene reading */
+.mid { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.lamps { display: flex; gap: 22px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); }
+.lampx { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--label); }
+.eth { flex: 1; gap: 6px; }
+.eth .readout.big { margin: 6px 0 4px; }
+.eth .readout.big .unit { font-size: 18px; padding-bottom: 4px; }
+
+/* temperature and humidity gauges */
+.gauges { grid-column: 3; grid-row: 1; border-top: 0; padding-top: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.gauge { min-width: 0; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.g-body { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: end; }
+.g-frame { display: block; height: 196px; width: auto; aspect-ratio: 118 / 200; overflow: visible; }
+.g-ticks path { stroke: var(--label); opacity: 0.7; }
+.g-ticks text { fill: var(--label); font: 11px var(--font); }
+.g-info { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; min-width: 0; }
+.g-info .small { white-space: normal; line-height: 1.35; }
+
+/* ethylene graph */
+.graph { grid-column: 1 / span 2; grid-row: 2; gap: 6px; }
 .plot { position: relative; flex: 1; min-height: 0; }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plot .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 1 4; }
@@ -94,36 +124,16 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .plot-msg { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: var(--off); letter-spacing: 0.1em; }
 .plot-msg:empty { display: none; }
 .taxis { display: flex; justify-content: space-between; font-size: 13px; color: var(--label); }
+.win { display: inline-flex; gap: 2px; align-items: baseline; }
+.win .small { margin-right: 4px; }
+.tx { white-space: nowrap; }
+.replay { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+.replay input[type="range"] { flex: 1; min-width: 40px; accent-color: var(--label); }
 
-/* ---------- camera column ---------- */
-.camcol { position: absolute; left: 790px; top: 150px; width: 446px; height: 540px; display: flex; flex-direction: column; gap: 10px; }
-.rowhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.camcol > .rowhead { border-top: 1px solid var(--line); padding-top: 10px; }
-.camlink { display: flex; align-items: center; gap: 8px; font-size: 15px; letter-spacing: 0.12em; color: var(--off); }
-.camlink[data-s="live"] { color: var(--green); }
-.camlink[data-s="stale"] { color: var(--amber); }
-
-.cam {
-  margin: 0; position: relative; width: 446px; height: 334px; flex: none;
-  background: #0A0F0D; border: 1px solid var(--line); overflow: hidden;
-}
-.cam::after { /* faint scanlines over the glass, as in the reference; light enough to judge colour */
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background-image: repeating-linear-gradient(0deg, #FFFFFF06 0 1px, transparent 1px 3px);
-}
-.cam-img { position: absolute; inset: 0; }
-.cam-img img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.cam[data-s="stale"] .cam-img img { opacity: 0.55; }
-.cam-corners { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
-.cam-o { position: absolute; z-index: 2; font-size: 13px; color: var(--label); letter-spacing: 0.06em; white-space: nowrap; }
-.cam-o:not(:empty) { padding: 2px 6px; background: rgba(2, 3, 4, 0.72); } /* readable over a bright photo */
-.cam-o.tl { left: 18px; top: 18px; } .cam-o.tr { right: 18px; top: 18px; }
-.cam-o.bl { left: 18px; bottom: 16px; } .cam-o.br { right: 18px; bottom: 16px; }
-.cam-empty { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 0 64px; text-align: center; font-size: 13px; line-height: 1.6; color: var(--off); letter-spacing: 0.03em; }
-.cam-empty:empty { display: none; }
-
-.lamps { display: flex; gap: 18px; margin-top: 10px; }
-.lampx { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--label); }
+/* hologram */
+.holo { grid-column: 3; grid-row: 2; }
+.holo-view { position: relative; flex: 1; min-height: 0; }
+.holo-view canvas { position: absolute; left: 0; top: 0; display: block; }
 
 /* lamps: unlit by default; data-c lights them */
 .lamp { display: inline-block; width: 22px; height: 16px; border-radius: 3px; background: var(--lamp-off); border: 1px solid var(--lamp-off-line); transition: background-color 200ms ease, box-shadow 200ms ease; flex: none; }
@@ -135,19 +145,6 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .lamp[data-c="red"]   { background: var(--red);   border-color: var(--red);   box-shadow: 0 0 8px #FF4D3D88; }
 .lamp[data-c="blue"]  { background: var(--blue);  border-color: var(--blue);  box-shadow: 0 0 8px #4DB8FF88; }
 .lamp[data-c="dim"]   { background: #1F3A2C; border-color: #2F5A44; }
-
-.lower { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-.lower .lbl { font-size: 13px; }
-.replay-keys { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.replay-keys input[type="range"] { flex: 1; min-width: 40px; accent-color: var(--label); }
-.events { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
-.evlist { list-style: none; margin: 0; padding: 0; overflow: hidden; flex: 1; min-height: 0; }
-.ev { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 1.55; color: var(--label); }
-.ev .tm { color: var(--off); font-variant-numeric: tabular-nums; }
-.ev .tx2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ev[data-sev="CAUT"] .tx2, .ev[data-sev="CAUT"] .tm { color: var(--amber); }
-.ev[data-sev="WARN"] .tx2, .ev[data-sev="WARN"] .tm { color: var(--red); }
-.ev-empty { font-size: 13px; color: var(--off); line-height: 1.55; }
 
 /* ---------- hardware controls ---------- */
 .controls { position: absolute; left: 110px; width: 1156px; top: 708px; height: 84px; display: flex; justify-content: center; align-items: center; gap: 26px; }
@@ -199,35 +196,36 @@ button, input { font: inherit; color: inherit; letter-spacing: inherit; }
 .onoff .on { color: var(--ink); }
 
 /* display off: the screen goes dark, the bezel and its controls stay */
-.stage.off .status, .stage.off .logs, .stage.off .camcol { visibility: hidden; }
+.stage.off .status, .stage.off .screen { visibility: hidden; }
 
 /* ---------- drag and drop ---------- */
 .drop { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(2, 3, 4, 0.88); border: 2px dashed var(--label); }
 .drop p { font-size: 16px; color: var(--ink); letter-spacing: 0.02em; }
 
-/* ---------- phones and narrow windows: the same panel, stacked and scrolling ---------- */
+/* ---------- phones and narrow windows: the same blocks, stacked and scrolling ---------- */
 @media (max-width: 900px) {
   body { overflow: auto; }
   .wrap { position: static; overflow: visible; }
   .stage { position: static; width: auto; height: auto; transform: none; padding: 16px; display: flex; flex-direction: column; gap: 16px; background: var(--bezel); min-height: 100dvh; }
   .bezel { display: none; }
-  .plate, .status, .logs, .camcol, .controls { position: static; width: auto; height: auto; }
+  .plate, .status, .screen, .controls { position: static; width: auto; height: auto; }
   .plate { flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
   .plate-r { order: 1; }
   .status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 18px 18px 0 0; order: 2; }
   #stPod { text-align: left; }
   .st-side { font-size: 13px; white-space: normal; }
-  .logs { order: 3; background: var(--bg); padding: 0 14px 14px; margin-top: -16px; border: 1px solid var(--line); border-top: 0; }
-  .log { flex-direction: column; gap: 8px; height: auto !important; }
-  .log-info { width: auto; display: grid; grid-template-columns: auto 1fr; column-gap: 16px; row-gap: 4px; align-items: end; }
-  .log-info .lbl { grid-column: 1 / -1; }
-  .log-info .readout { grid-row: 2 / span 2; }
-  .log-plot { height: 130px; flex: none; }
-  .log-info .small { white-space: normal; }
-  .camcol { order: 4; background: var(--bg); padding: 0 14px 14px; margin-top: -16px; border: 1px solid var(--line); border-top: 0; }
-  .cam { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+  .screen {
+    order: 3; display: flex; flex-direction: column; gap: 18px;
+    background: var(--bg); padding: 4px 14px 16px; margin-top: -16px; border: 1px solid var(--line); border-top: 0;
+  }
+  .mid { order: 1; } .gauges { order: 2; } .graph { order: 3; height: 300px; flex: none; } .holo { order: 4; height: 300px; flex: none; } .events { order: 5; max-height: 360px; }
   .lamps { flex-wrap: wrap; gap: 10px 18px; }
-  .lower { min-height: 200px; }
+  .gauges { grid-template-columns: 1fr 1fr; gap: 14px; }
+  .g-frame { height: 150px; }
+  .g-body { grid-template-columns: 1fr; justify-items: start; }
+  .replay { flex-wrap: wrap; }
+  .graph .rowhead { flex-wrap: wrap; row-gap: 4px; }
+  .graph .win .small { display: none; }
   .controls { order: 5; flex-wrap: wrap; justify-content: flex-start; gap: 16px 20px; }
   .sep { display: none; }
 }

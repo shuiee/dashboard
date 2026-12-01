@@ -1,13 +1,23 @@
 /*
  * charts.js
- * The VESPER live log: a 7-segment readout beside a trace of the last few minutes or hours.
- * Drawn as SVG in a 600 x 100 box stretched to the panel, with strokes that keep their width.
+ * VESPER instruments, drawn as SVG:
+ *   Readout  a 7-segment number with its unlit segments faintly visible
+ *   Trace    a live log: the reading over the last few minutes or hours in a 600 x 100 box
+ *   Gauge    a vertical bar meter in a bracket frame, for temperature and humidity
  */
 (function () {
   'use strict';
   const F = window.FFOE;
   const NS = 'http://www.w3.org/2000/svg';
   const r1 = n => Math.round(n * 10) / 10;
+  const COLOR = { green: '#57F7A0', amber: '#FFB33D', red: '#FF4D3D', blue: '#4DB8FF', off: '#8A969B' };
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
 
   /** 7-segment digits as two SVG paths: the lit segments and every segment unlit ("ghost"). */
   function seg7(str, H) {
@@ -33,106 +43,81 @@
     return { lit, ghost, vw: r1(x - adv + W + H * 0.04), vh: r1(H) };
   }
 
-  const COLOR = { green: '#57F7A0', amber: '#FFB33D', red: '#FF4D3D', blue: '#4DB8FF', off: '#8A969B' };
-
-  function el(tag, attrs, parent) {
-    const e = document.createElementNS(NS, tag);
-    for (const k in attrs) e.setAttribute(k, attrs[k]);
-    if (parent) parent.appendChild(e);
-    return e;
-  }
-
-  class LogChart {
-    /** spec: { key, name, unit, digitH, aria } */
-    constructor(parent, spec) {
-      this.spec = spec;
-      const sec = document.createElement('section');
-      sec.className = 'log ' + spec.key;
-      sec.setAttribute('aria-label', spec.aria + ' live log');
-      sec.innerHTML =
-        '<div class="log-info">' +
-          '<span class="lbl">' + spec.name + '</span>' +
-          '<div class="readout"><span data-r="svg"></span><span class="unit">' + spec.unit + '</span></div>' +
-          '<span class="small" data-r="sub"></span>' +
-          '<span class="small" data-r="mm"></span>' +
-        '</div>' +
-        '<div class="log-plot">' +
-          '<div class="plot" data-r="plot">' +
-            '<span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span>' +
-            '<span class="scale top" data-r="top"></span><span class="scale bot" data-r="bot"></span>' +
-            '<span class="plot-msg" data-r="msg"></span>' +
-          '</div>' +
-          '<div class="taxis"><span data-r="ax0"></span><span data-r="ax1"></span><span data-r="ax2"></span></div>' +
-        '</div>';
-      parent.appendChild(sec);
-      this.r = {};
-      sec.querySelectorAll('[data-r]').forEach(e => { this.r[e.dataset.r] = e; });
-
-      // readout
-      const d = el('svg', { role: 'img' });
-      const gg = el('g', { transform: 'skewX(-6)' }, d);
-      this.ghost = el('path', { class: 'seg-ghost' }, gg);
-      this.lit = el('path', {}, gg);
-      this.r.svg.replaceWith(d);
-      this.digits = d;
-
-      // plot
-      const p = el('svg', { viewBox: '0 0 600 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-      const nse = { 'vector-effect': 'non-scaling-stroke' };
-      el('path', Object.assign({ class: 'grid', d: 'M0 25H600M0 50H600M0 75H600M150 0V100M300 0V100M450 0V100' }, nse), p);
-      this.fans = el('path', { class: 'fan' }, p);
-      this.limits = el('path', Object.assign({ class: 'limit' }, nse), p);
-      this.loadLine = el('path', Object.assign({ class: 'load' }, nse), p);
-      this.trace = el('path', Object.assign({ class: 'trace' }, nse), p);
-      this.r.plot.prepend(p);
-      this.sig = {};
-    }
-
-    _set(key, node, attr, v) {
+  /** Text and attribute writes only when the value changes. */
+  class Writes {
+    constructor() { this.sig = {}; }
+    set(key, node, attr, v) {
       if (this.sig[key] === v) return;
       this.sig[key] = v;
       if (attr) node.setAttribute(attr, v); else node.textContent = v;
     }
+  }
 
-    /** str: what to show ('88.8' for a lamp test, '----' for no data); color: green | amber | red | off */
-    readout(str, color, aria) {
+  class Readout {
+    /** Replaces `slot` with the digits. */
+    constructor(slot, H) {
+      this.H = H;
+      this.svg = el('svg', { role: 'img' });
+      const g = el('g', { transform: 'skewX(-6)' }, this.svg);
+      this.ghost = el('path', { class: 'seg-ghost' }, g);
+      this.lit = el('path', {}, g);
+      slot.replaceWith(this.svg);
+      this.key = null;
+      this.w = new Writes();
+    }
+    /** str: what to show ('88.8' for a lamp test, '--.-' for no data); color: green | amber | red | off */
+    set(str, color, aria) {
       const key = str + '|' + color;
-      if (this.sig.digits !== key) {
-        this.sig.digits = key;
-        const s = seg7(str, this.spec.digitH);
+      if (this.key !== key) {
+        this.key = key;
+        const s = seg7(str, this.H);
         const c = COLOR[color] || COLOR.green;
-        this.digits.setAttribute('width', s.vw); this.digits.setAttribute('height', s.vh);
-        this.digits.setAttribute('viewBox', '0 0 ' + s.vw + ' ' + s.vh);
+        this.svg.setAttribute('width', s.vw); this.svg.setAttribute('height', s.vh);
+        this.svg.setAttribute('viewBox', '0 0 ' + s.vw + ' ' + s.vh);
         this.ghost.setAttribute('d', s.ghost); this.ghost.setAttribute('fill', c);
         this.lit.setAttribute('d', s.lit); this.lit.setAttribute('fill', c);
         this.lit.style.filter = 'drop-shadow(0 0 6px ' + c + '80)';
       }
-      this._set('aria', this.digits, 'aria-label', aria);
+      this.w.set('aria', this.svg, 'aria-label', aria);
     }
+  }
 
-    text(sub, mm) { this._set('sub', this.r.sub, null, sub); this._set('mm', this.r.mm, null, mm); }
-    axis(a, b, c) { this._set('ax0', this.r.ax0, null, a); this._set('ax1', this.r.ax1, null, b); this._set('ax2', this.r.ax2, null, c); }
+  class Trace {
+    constructor(box) {
+      this.w = new Writes();
+      box.innerHTML =
+        '<span class="corner a"></span><span class="corner b"></span><span class="corner c"></span><span class="corner d"></span>' +
+        '<span class="scale top"></span><span class="scale bot"></span><span class="plot-msg"></span>';
+      [this.top, this.bot, this.msg] = box.querySelectorAll('.scale.top, .scale.bot, .plot-msg');
+      const p = el('svg', { viewBox: '0 0 600 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+      const nse = { 'vector-effect': 'non-scaling-stroke' };
+      el('path', Object.assign({ class: 'grid', d: 'M0 25H600M0 50H600M0 75H600M100 0V100M200 0V100M300 0V100M400 0V100M500 0V100' }, nse), p);
+      this.fans = el('path', { class: 'fan' }, p);
+      this.limits = el('path', Object.assign({ class: 'limit' }, nse), p);
+      this.loadLine = el('path', Object.assign({ class: 'load' }, nse), p);
+      this.trace = el('path', Object.assign({ class: 'trace' }, nse), p);
+      box.prepend(p);
+    }
 
     /**
      * d: { t, y, iEnd, x: [t0, t1], minSpan, dec, color, limits: [values], loadT, fans: [[a, b]], msg }
      * Returns { min, max } of the values on screen (NaN when there are none).
      */
     plot(d) {
+      const W = this.w;
       const [x0, x1] = d.x;
       const X = t => (t - x0) / (x1 - x0) * 600;
-      let i0 = 0;
       const t = d.t || [], y = d.y || [], iEnd = d.iEnd == null ? -1 : d.iEnd;
-      // first index inside the window (binary search)
       let lo = 0, hi = iEnd + 1;
       while (lo < hi) { const m = (lo + hi) >> 1; if (t[m] < x0) lo = m + 1; else hi = m; }
-      i0 = lo;
+      const i0 = lo;
       let vmin = Infinity, vmax = -Infinity;
       for (let i = i0; i <= iEnd; i++) { const v = y[i]; if (Number.isFinite(v)) { if (v < vmin) vmin = v; if (v > vmax) vmax = v; } }
       const has = Number.isFinite(vmin);
-      this._set('msg', this.r.msg, null, has ? '' : (d.msg || ''));
+      W.set('msg', this.msg, null, has ? '' : (d.msg || ''));
       if (!has) {
-        ['trace', 'limits', 'loadLine', 'fans'].forEach(k => this._set(k, this[k], 'd', ''));
-        this._set('top', this.r.top, null, ''); this._set('bot', this.r.bot, null, '');
+        ['trace', 'limits', 'loadLine', 'fans'].forEach(k => W.set(k, this[k], 'd', ''));
+        W.set('top', this.top, null, ''); W.set('bot', this.bot, null, '');
         return { min: NaN, max: NaN };
       }
       let a = vmin, b = vmax;
@@ -140,10 +125,9 @@
       a -= pad; b += pad;
       const Y = v => r1(96 - (v - a) / (b - a) * 92);
 
-      // trace: one min/max pair per column when there are more points than columns
+      // one min/max pair per half column when there are more points than columns
       let path = '';
-      const n = iEnd - i0 + 1;
-      if (n <= 1200) {
+      if (iEnd - i0 + 1 <= 1200) {
         let pen = false;
         for (let i = i0; i <= iEnd; i++) {
           const v = y[i];
@@ -162,23 +146,91 @@
         }
         flush();
       }
-      this._set('trace', this.trace, 'd', path);
-      this._set('color', this.trace, 'stroke', COLOR[d.color] || COLOR.green);
-
-      const lim = (d.limits || []).filter(v => v > a && v < b).map(v => 'M0 ' + Y(v) + 'H600').join('');
-      this._set('limits', this.limits, 'd', lim);
-      const ld = d.loadT != null && d.loadT >= x0 && d.loadT <= x1 ? 'M' + r1(X(d.loadT)) + ' 0V100' : '';
-      this._set('loadLine', this.loadLine, 'd', ld);
-      const fans = (d.fans || []).map(([fa, fb]) => {
+      W.set('trace', this.trace, 'd', path);
+      W.set('color', this.trace, 'stroke', COLOR[d.color] || COLOR.green);
+      W.set('limits', this.limits, 'd', (d.limits || []).filter(v => v > a && v < b).map(v => 'M0 ' + Y(v) + 'H600').join(''));
+      W.set('loadLine', this.loadLine, 'd', d.loadT != null && d.loadT >= x0 && d.loadT <= x1 ? 'M' + r1(X(d.loadT)) + ' 0V100' : '');
+      W.set('fans', this.fans, 'd', (d.fans || []).map(([fa, fb]) => {
         const xa = Math.max(0, X(fa)), xb = Math.min(600, X(fb));
         return xb > xa ? 'M' + r1(xa) + ' 0H' + r1(Math.max(xb, xa + 0.5)) + 'V100H' + r1(xa) + 'Z' : '';
-      }).join('');
-      this._set('fans', this.fans, 'd', fans);
-      this._set('top', this.r.top, null, b.toFixed(d.dec));
-      this._set('bot', this.r.bot, null, a.toFixed(d.dec));
+      }).join(''));
+      W.set('top', this.top, null, b.toFixed(d.dec));
+      W.set('bot', this.bot, null, a.toFixed(d.dec));
       return { min: vmin, max: vmax };
     }
   }
 
-  F.charts = { seg7, LogChart, COLOR };
+  /*
+   * Gauge: a segmented vertical bar inside a double bracket frame, with ticks for the limits
+   * on the right and a status square under the bar. spec: { name, unit, lo, hi, ticks: [{ v, label }] }
+   */
+  const SEGS = 18;
+  class Gauge {
+    constructor(box, spec) {
+      this.spec = spec;
+      this.w = new Writes();
+      box.innerHTML =
+        '<div class="rowhead"><span class="lbl">' + spec.name + '</span><span class="small">' + spec.unit + '</span></div>' +
+        '<div class="g-body"><span data-r="frame"></span>' +
+          '<div class="g-info"><span data-r="seg"></span><span class="small" data-r="band"></span><span class="small" data-r="mm"></span></div>' +
+        '</div>';
+      const r = {};
+      box.querySelectorAll('[data-r]').forEach(e => { r[e.dataset.r] = e; });
+      this.r = r;
+
+      // frame: two outlines shaped like a bracket, open on the right where the ticks sit
+      const svg = el('svg', { class: 'g-frame', viewBox: '0 0 118 200', role: 'img' });
+      const shape = i => 'M' + (72 - i) + ' ' + (34 + i) + 'V' + (16 + i) + 'Q' + (72 - i) + ' ' + (4 + i) + ' ' + (60 - i) + ' ' + (4 + i) +
+        'H' + (16 + i) + 'Q' + (4 + i) + ' ' + (4 + i) + ' ' + (4 + i) + ' ' + (16 + i) + 'V' + (184 - i) + 'Q' + (4 + i) + ' ' + (196 - i) + ' ' + (16 + i) + ' ' + (196 - i) +
+        'H' + (60 - i) + 'Q' + (72 - i) + ' ' + (196 - i) + ' ' + (72 - i) + ' ' + (184 - i) + 'V' + (60 - i);
+      this.frameOuter = el('path', { d: shape(0), fill: 'none', 'stroke-width': 2.4, opacity: 0.55 }, svg);
+      this.frameInner = el('path', { d: shape(6), fill: 'none', 'stroke-width': 1.2, opacity: 0.28 }, svg);
+      // bar segments, bottom to top
+      const top = 22, bottom = 168, gap = 2;
+      const sh = (bottom - top - (SEGS - 1) * gap) / SEGS;
+      this.segs = [];
+      for (let n = 0; n < SEGS; n++) {
+        const yy = bottom - (n + 1) * sh - n * gap;
+        this.segs.push(el('rect', { x: 26, y: r1(yy), width: 24, height: r1(sh), rx: 1 }, svg));
+      }
+      this.y = v => bottom - Math.max(0, Math.min(1, (v - spec.lo) / (spec.hi - spec.lo))) * (bottom - top);
+      // ticks and their labels, on the right of the frame
+      const tg = el('g', { class: 'g-ticks' }, svg);
+      spec.ticks.forEach(tk => {
+        const yy = r1(this.y(tk.v));
+        el('path', { d: 'M54 ' + yy + 'H82', 'stroke-width': 1.4 }, tg);
+        const tx = el('text', { x: 86, y: yy + 3.5 }, tg);
+        tx.textContent = tk.label;
+      });
+      // status square under the bar
+      this.dot = el('rect', { x: 32, y: 177, width: 12, height: 9, rx: 1.5 }, svg);
+      r.frame.replaceWith(svg);
+      this.svg = svg;
+      this.readout = new Readout(r.seg, spec.digitH || 32);
+    }
+
+    /** v: value (NaN for none); color: green | amber | red | off; test: light every segment */
+    set(v, color, str, aria, band, mm, test) {
+      const c = COLOR[color] || COLOR.off;
+      const lit = test ? SEGS : Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, (v - this.spec.lo) / (this.spec.hi - this.spec.lo))) * SEGS) : 0;
+      const key = lit + '|' + c;
+      if (this.key !== key) {
+        this.key = key;
+        this.frameOuter.setAttribute('stroke', c); this.frameInner.setAttribute('stroke', c);
+        this.segs.forEach((s, n) => {
+          s.setAttribute('fill', c);
+          s.setAttribute('opacity', n < lit ? '1' : '0.09');
+          s.style.filter = n < lit ? 'drop-shadow(0 0 3px ' + c + '80)' : '';
+        });
+        this.dot.setAttribute('fill', c);
+        this.dot.setAttribute('opacity', color === 'off' ? '0.15' : '1');
+      }
+      this.w.set('aria', this.svg, 'aria-label', aria);
+      this.readout.set(str, color, aria);
+      this.w.set('band', this.r.band, null, band);
+      this.w.set('mm', this.r.mm, null, mm);
+    }
+  }
+
+  F.charts = { seg7, Readout, Trace, Gauge, COLOR };
 })();

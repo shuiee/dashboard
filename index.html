@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VESPER</title>
-<meta name="description" content="VESPER produce ripeness monitor: live ethylene, temperature, humidity and camera from sealed produce pods.">
+<meta name="description" content="VESPER produce ripeness monitor: live ethylene, temperature and humidity from sealed produce pods.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap">
@@ -36,59 +36,61 @@
   <div class="status">
     <span class="st-side" id="stPod">POD 01</span>
     <span class="st-clock" id="clk" title="Time of the readings shown">GMT ---/--:--:--</span>
-    <span class="st-side st-win">
-      <span id="stRate">5 S AVG</span><span aria-hidden="true">·</span><span>LAST</span>
-      <span class="win" role="group" aria-label="Time window" id="winSeg">
-        <button type="button" class="tx" data-win="600" aria-pressed="false">10 MIN</button>
-        <button type="button" class="tx" data-win="3600" aria-pressed="true">1 H</button>
-        <button type="button" class="tx" data-win="0" aria-pressed="false">ALL</button>
-      </span>
-    </span>
+    <span class="st-side st-rate" id="stRate">5 S AVG</span>
   </div>
 
-  <!-- three live logs -->
-  <div class="logs" id="logs"></div>
+  <!-- the screen: five blocks -->
+  <div class="screen" id="screen">
 
-  <!-- camera, lamps, events -->
-  <div class="camcol">
-    <div class="rowhead">
-      <span class="lbl">CAMERA · <span id="camName">CAM 01</span></span>
-      <span class="camlink" id="camLink"><span class="lamp sm" id="camLamp" aria-hidden="true"></span><span id="camLinkTx">OFF</span></span>
+    <section class="blk events" aria-labelledby="hEv">
+      <div class="rowhead"><span class="lbl" id="hEv">EVENTS · <span id="evPod">POD 01</span></span></div>
+      <ol class="evlist" id="evList" aria-live="polite"></ol>
+    </section>
+
+    <div class="mid">
+      <div class="lamps" aria-label="Sensor lamps" id="lamps"></div>
+      <section class="blk eth" aria-labelledby="hEth">
+        <div class="rowhead"><span class="lbl" id="hEth">ETHYLENE C2H4</span><span class="small" id="ethNote">RISE ABOVE BASELINE</span></div>
+        <div class="readout big"><span id="ethSeg"></span><span class="unit">ppb</span></div>
+        <span class="small" id="ethSub"></span>
+        <span class="small" id="ethMm"></span>
+      </section>
     </div>
-    <figure class="cam" id="cam">
-      <div class="cam-img" id="camImgBox"></div>
-      <svg class="cam-corners" viewBox="0 0 444 332" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M14 34V14H34 M410 14H430V34 M430 298V318H410 M34 318H14V298" fill="none" stroke="#C4D6CC" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
-      </svg>
-      <span class="cam-o tl" id="camTl"></span>
-      <span class="cam-o tr" id="camTr"></span>
-      <span class="cam-o bl" id="camBl"></span>
-      <span class="cam-o br" id="camBr"></span>
-      <p class="cam-empty" id="camEmpty"></p>
-    </figure>
-    <div class="lamps" aria-label="Sensor lamps" id="lamps"></div>
 
-    <div class="lower">
+    <section class="blk gauges" aria-label="Temperature and humidity">
+      <div class="gauge" id="gTemp"></div>
+      <div class="gauge" id="gRh"></div>
+    </section>
+
+    <section class="blk graph" aria-labelledby="hGraph">
+      <div class="rowhead">
+        <span class="lbl" id="hGraph">ETHYLENE LOG · PPB</span>
+        <span class="win" role="group" aria-label="Time window" id="winSeg">
+          <span class="small">LAST</span>
+          <button type="button" class="tx" data-win="600" aria-pressed="false">10 MIN</button>
+          <button type="button" class="tx" data-win="3600" aria-pressed="true">1 H</button>
+          <button type="button" class="tx" data-win="0" aria-pressed="false">ALL</button>
+        </span>
+      </div>
+      <div class="plot" id="ethPlot"></div>
+      <div class="taxis"><span id="ax0"></span><span id="ax1"></span><span id="ax2"></span></div>
       <div class="replay" id="replay">
-        <div class="rowhead">
-          <span class="lbl">REPLAY · <span id="replayName">EXP-03</span></span>
-          <span class="lbl" id="replayT">T+00:00:00</span>
-        </div>
-        <div class="replay-keys">
-          <button type="button" class="pb sm" id="btnPlay" aria-pressed="false">HOLD</button>
-          <span class="win" role="group" aria-label="Replay speed" id="speedSeg">
-            <button type="button" class="pb sm" data-speed="1" aria-pressed="false">1X</button>
-            <button type="button" class="pb sm" data-speed="10" aria-pressed="true">10X</button>
-            <button type="button" class="pb sm" data-speed="60" aria-pressed="false">60X</button>
-          </span>
-          <input type="range" id="scrub" min="0" max="14400" step="10" value="0" aria-label="Replay position">
-        </div>
+        <span class="lbl sm">REPLAY · <span id="replayName">EXP-03</span></span>
+        <button type="button" class="pb sm" id="btnPlay" aria-pressed="false">HOLD</button>
+        <span class="win" role="group" aria-label="Replay speed" id="speedSeg">
+          <button type="button" class="pb sm" data-speed="1" aria-pressed="false">1X</button>
+          <button type="button" class="pb sm" data-speed="10" aria-pressed="true">10X</button>
+          <button type="button" class="pb sm" data-speed="60" aria-pressed="false">60X</button>
+        </span>
+        <input type="range" id="scrub" min="0" max="14400" step="10" value="0" aria-label="Replay position">
+        <span class="lbl sm" id="replayT">T+00:00:00</span>
       </div>
-      <div class="events">
-        <div class="rowhead"><span class="lbl">EVENTS · <span id="evPod">POD 01</span></span></div>
-        <ol class="evlist" id="evList" aria-live="polite"></ol>
-      </div>
-    </div>
+    </section>
+
+    <section class="blk holo" aria-labelledby="hHolo">
+      <div class="rowhead"><span class="lbl" id="hHolo">VESPER <span id="holoPod">POD 01</span></span><span class="small" id="holoState"></span></div>
+      <div class="holo-view" id="holo" role="img" aria-label="Hologram of the pod"></div>
+    </section>
   </div>
 
   <!-- hardware controls on the bezel -->
@@ -133,7 +135,7 @@
 <script src="js/model.js"></script>
 <script src="js/data.js"></script>
 <script src="js/charts.js"></script>
-<script src="js/live.js"></script>
+<script src="js/pod.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

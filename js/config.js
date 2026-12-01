@@ -73,9 +73,6 @@ FFOE.config = {
     faultHighPpb: 20000,
     staleFactor: 5,            // data is stale after 5 missed samples
     pwrCautionDays: 1,
-    // Spoilage from the camera classifier
-    spoilageClasses: /overripe|mould|mold|rotten|spoil|decay/i,
-    spoilageConfidence: 0.8,
   },
 
   // Eat readiness. The crew view leads with this.
@@ -96,14 +93,6 @@ FFOE.config = {
     estimatedDays: 6,          // pinup estimate: about 13 mA with fan, 2500 mAh. Not measured.
     currentMa: 13,
     capacityMah: 2500,
-  },
-
-  // Pod camera: the bridge uploads a frame every 30 s (bridge --camera IP --camera-every 30).
-  camera: {
-    staleS: 150,               // "no new frames" after 150 s (five missed frames)
-    modelUrl: 'https://teachablemachine.withgoogle.com/models/DygpdxY9L/',
-    tfjs: 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js',
-    tmImage: 'https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js',
   },
 
   pods: [

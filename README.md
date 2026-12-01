@@ -1,6 +1,6 @@
 # VESPER
 
-Live panel for **VESPER**: modular sealed pods, one fruit each, that sense the ethylene the fruit gives off, watch it with a camera, and run a small fan to flush the gas before ripening spreads.
+Live panel for **VESPER**: modular sealed pods, one fruit each, that sense the ethylene the fruit gives off and run a small fan to flush the gas before ripening spreads.
 
 **Open it:** <https://shuiee.github.io/dashboard/>, or double-click `index.html`. No build step and no install.
 
@@ -25,11 +25,16 @@ One screen, laid out like a flight locker display: a dark bezel with an arched s
 
 **On the screen**
 
-- **Status line**: the pod (never what is inside it), its readiness word (*Wait*, *Soon*, *Ready*, *Eat now*), *Fan on* or *Vent needed* when it applies, and its place in the eat order. The GMT clock is the time of the readings shown. The time window (10 min, 1 h or all) is chosen on the right.
-- **Three live logs**: ethylene (temperature-corrected rise above baseline, with the ripening rate and the vent and caution limits), temperature (with the cabin range) and humidity (with its caution limit). Each has a 7-segment readout, min and max for the window, and a trace with fan runs shaded blue and the load marked.
-- **Camera**: the newest frame from the pod camera, with when it was taken, its size, and what the classifier sees.
-- **Lamps**: C2H4, T/RH, CAM, FAN.
-- **Events** for the pod; in SIM, the replay controls sit above them.
+- **Status line**: the pod (never what is inside it), its readiness word (*Wait*, *Soon*, *Ready*, *Eat now*), *Fan on* or *Vent needed* when it applies, and its place in the eat order. The GMT clock is the time of the readings shown.
+
+Below it, five blocks:
+
+| | | |
+|---|---|---|
+| **Events**: the pod's live record, newest first | **Lamps** (C2H4, T/RH, FAN) and the **ethylene reading**: a large 7-segment readout of the rise above baseline, the ripening rate, and min and max for the window | **Temperature** and **humidity** bar gauges, with ticks at the cabin range and the humidity limit, a 7-segment value and min and max |
+| **Ethylene graph** (spans two columns): the rise over the last 10 min, 1 h or all, with the vent and caution limits, fan runs shaded blue and the load marked. In SIM the replay controls sit under it | | **Hologram** of the VESPER pod, turning over a projector disc |
+
+The hologram shows the pod's state, not just its shape: particles inside are ethylene above baseline (more particles, more gas; green in band, amber over the vent limit), the fan on the lid spins while it runs (an empty dashed mount on pods without a fan), the lid turns amber when venting is needed, and callouts give the pod, the gas reading and the fan state. It stands still when the system asks for reduced motion.
 
 **On the bezel**
 
@@ -69,11 +74,9 @@ From the VESPER design, with NASA caution and warning practice:
 - **Green** = in band. **Amber** = out of band or act soon. **Red** = fault, spoilage seen, or simulated data (the SIM marks). **Blue** = the fan.
 - **Lamps glow only when lit.** An unlit lamp is a dark outline.
 - **Colour is never the only cue**: every state also carries a word, and lamps and readouts have screen reader labels.
-- **Staleness is a caution**: in live mode, a sensor or camera that stops reporting turns amber and lights master caution.
+- **Staleness is a caution**: in live mode, a sensor that stops reporting turns amber and lights master caution.
 
-## Camera
-
-The camera goes through the same path. Started with `--camera <IP>`, the bridge fetches `http://<ip>/capture` from the XIAO every 30 seconds, uploads the frame to the public `frames` bucket in Supabase, points the pod row at it and deletes the frame before. Every open dashboard gets the new frame within a second and runs the Teachable Machine model in `camera.modelUrl` on it. Browsers cannot fetch an `http://` camera from the `https://` site directly, which is why the bridge relays it.
+## Logged data
 
 **Logged CSV.** In SIM, drop a CSV from the bridge's `logs/` (or the old logging script) onto the page. Recognised headers: a time column (`time`, `timestamp`, `iso`, `epoch`, `elapsed`), `ppb` or `ethylene`, `temp`, and optionally `rh` or `humidity`, and `fan`. Scrub to the moment the produce went in and press `M`.
 
@@ -82,12 +85,12 @@ The camera goes through the same path. Started with `--camera <IP>`, the bridge 
 ```
 index.html        the panel
 css/console.css   display tokens, layout, phone layout
-js/config.js      every threshold, the pods, the Supabase URL and key, camera settings
+js/config.js      every threshold, the pods, the Supabase URL and key
 js/feeds.js       live readings from Supabase (and the practice feed)
 js/model.js       Series (temperature correction, rates) and the rule set
 js/data.js        Experiment 3 reconstruction, simulated pods, CSV import
-js/charts.js      live log: 7-segment readout and SVG trace
-js/live.js        camera frames (from Supabase) and the classifier
+js/charts.js      7-segment readout, ethylene trace and bar gauges (SVG)
+js/pod.js         the pod hologram (canvas)
 bridge/           dgs2_bridge.py (sensor laptop to Supabase) and .env.example
 supabase/         schema.sql (tables; public read, sensor-only write)
 js/app.js         wiring, replay clock, rendering
