@@ -1,10 +1,10 @@
 /*
  * pod.js
  * The VESPER pod as a hologram: a wireframe drawn on a canvas, turning slowly over a projector
- * disc. It is not decoration; it shows the pod's state:
+ * disc, drawn in the ethylene orange over a blue projector. It is not decoration; it shows the pod's state:
  *   - particles inside the pod = ethylene above baseline (more particles, more gas;
  *     green in band, amber over the vent limit, red on a sensor fault)
- *   - the fan on the lid spins while the fan runs; the lid ring turns amber when venting is needed
+ *   - the fan on the lid spins while the fan runs
  *   - callouts name the pod, the gas reading and the fan state
  * The pod shape is a chamfered box (the bezel's octagon, extruded) with a lid, a slatted
  * window and the DGS2 sensor module on its side. Reduced motion: it stands still.
@@ -12,7 +12,8 @@
 (function () {
   'use strict';
   const F = window.FFOE;
-  const BLUE = [77, 184, 255];
+  const BLUE = [77, 184, 255];   // the projector disc
+  const LINE = [255, 179, 61];   // the pod and its callouts: the ethylene orange
   const rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
   const HEX = { green: [87, 247, 160], amber: [255, 179, 61], red: [255, 77, 61], blue: BLUE, off: [138, 150, 155] };
   const reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
@@ -148,19 +149,17 @@
         return { f, p, z: p.reduce((m, q) => m + q[2], 0) / p.length, front: area < 0 };
       }).sort((a, b) => a.z - b.z);
 
-      const ventC = s.vent ? HEX.amber : BLUE;
       const drawFace = (o, front) => {
         const p = o.p;
         ctx.beginPath(); p.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath();
-        const isLid = o.f.tag.startsWith('lid');
-        const col = isLid ? ventC : BLUE;
+        const col = LINE;
         if (front) { ctx.fillStyle = rgba(col, o.f.tag.startsWith('sensor') ? 0.1 : 0.05); ctx.fill(); }
         ctx.strokeStyle = rgba(col, (front ? 0.9 : 0.22) * flick);
         ctx.lineWidth = front ? 1.3 : 1;
         ctx.stroke();
       };
       ctx.save();
-      ctx.shadowColor = rgba(BLUE, 0.8); ctx.shadowBlur = 8;
+      ctx.shadowColor = rgba(LINE, 0.8); ctx.shadowBlur = 8;
       faces.filter(o => !o.front).forEach(o => drawFace(o, false));
       ctx.restore();
 
@@ -183,13 +182,13 @@
         const sl = ring(y, 0.004).map(q => this.proj(q));
         ctx.save();
         ctx.beginPath(); sl.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath();
-        ctx.strokeStyle = rgba(BLUE, 0.8 * (1 - this.scan)); ctx.shadowColor = rgba(BLUE, 1); ctx.shadowBlur = 10; ctx.lineWidth = 1.4; ctx.stroke();
-        ctx.fillStyle = rgba(BLUE, 0.05 * (1 - this.scan)); ctx.fill();
+        ctx.strokeStyle = rgba(LINE, 0.8 * (1 - this.scan)); ctx.shadowColor = rgba(LINE, 1); ctx.shadowBlur = 10; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = rgba(LINE, 0.05 * (1 - this.scan)); ctx.fill();
         ctx.restore();
       }
 
       ctx.save();
-      ctx.shadowColor = rgba(BLUE, 0.9); ctx.shadowBlur = 10;
+      ctx.shadowColor = rgba(LINE, 0.9); ctx.shadowBlur = 10;
       faces.filter(o => o.front).forEach(o => {
         drawFace(o, true);
         // slatted window on the long front and back sides
@@ -200,7 +199,7 @@
             const lo = [a[0] + (b[0] - a[0]) * t, BODY_BOT + 0.12, a[2]], hi = [lo[0], SEAM - 0.1, a[2]];
             const p1 = this.proj(lo), p2 = this.proj(hi);
             ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
-            ctx.strokeStyle = rgba(BLUE, 0.45 * flick); ctx.lineWidth = 1; ctx.stroke();
+            ctx.strokeStyle = rgba(LINE, 0.45 * flick); ctx.lineWidth = 1; ctx.stroke();
           }
         }
       });
@@ -209,18 +208,18 @@
       // fan on the lid
       const fy = LID_TOP + 0.002, fr = 0.27;
       ctx.save();
-      ctx.shadowColor = rgba(BLUE, 0.9); ctx.shadowBlur = 6;
+      ctx.shadowColor = rgba(LINE, 0.9); ctx.shadowBlur = 6;
       ctx.beginPath();
       for (let i = 0; i <= 40; i++) { const t = i / 40 * Math.PI * 2; const q = this.proj([Math.cos(t) * fr, fy, Math.sin(t) * fr]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }
       if (s.noFan && !s.fan) ctx.setLineDash([3, 4]); // pod without a fan: an empty mount
-      ctx.strokeStyle = rgba(BLUE, (s.fan ? 0.95 : 0.6) * flick); ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.strokeStyle = rgba(LINE, (s.fan ? 0.95 : 0.6) * flick); ctx.lineWidth = 1.2; ctx.stroke();
       ctx.setLineDash([]);
       for (let k = 0; k < (s.noFan && !s.fan ? 0 : 5); k++) {
         const t = this.fanA + k / 5 * Math.PI * 2;
         const q0 = this.proj([0, fy, 0]), q1 = this.proj([Math.cos(t) * fr * 0.88, fy, Math.sin(t) * fr * 0.88]), q2 = this.proj([Math.cos(t + 0.5) * fr * 0.7, fy, Math.sin(t + 0.5) * fr * 0.7]);
         ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.lineTo(q2[0], q2[1]); ctx.closePath();
-        ctx.fillStyle = rgba(BLUE, (s.fan ? 0.32 : 0.12) * flick); ctx.fill();
-        ctx.strokeStyle = rgba(BLUE, (s.fan ? 0.9 : 0.45) * flick); ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = rgba(LINE, (s.fan ? 0.32 : 0.12) * flick); ctx.fill();
+        ctx.strokeStyle = rgba(LINE, (s.fan ? 0.9 : 0.45) * flick); ctx.lineWidth = 1; ctx.stroke();
       }
       ctx.restore();
 
@@ -231,9 +230,9 @@
         const q = this.proj(pt);
         const xEdge = side < 0 ? 12 : w - 12;
         const elbow = side < 0 ? Math.min(q[0] - 24, 150) : Math.max(q[0] + 24, w - 150);
-        ctx.strokeStyle = rgba(BLUE, 0.55); ctx.lineWidth = 1;
+        ctx.strokeStyle = rgba(LINE, 0.55); ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(elbow, y); ctx.lineTo(xEdge + (side < 0 ? 0 : 0), y); ctx.stroke();
-        ctx.fillStyle = rgba(BLUE, 0.9); ctx.fillRect(q[0] - 2, q[1] - 2, 4, 4);
+        ctx.fillStyle = rgba(LINE, 0.9); ctx.fillRect(q[0] - 2, q[1] - 2, 4, 4);
         ctx.textAlign = side < 0 ? 'left' : 'right';
         lines.forEach((ln, i) => { ctx.fillStyle = ln[1]; ctx.fillText(ln[0], xEdge, y - 9 - (lines.length - 1 - i) * 15); });
       };
