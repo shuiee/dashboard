@@ -25,20 +25,20 @@ One screen, laid out like a flight locker display: a dark bezel with an arched s
 
 **On the screen**
 
-- **Status line**: the pod (never what is inside it), its readiness word (*Wait*, *Soon*, *Ready*, *Eat now*), *Fan on* or *Vent needed* when it applies, and its place in the eat order. The GMT clock is the time of the readings shown.
+- **Status line**: the pod (never what is inside it, and never when to eat it), plus *Fan on* or *Vent needed* when it applies. The GMT clock is the time of the readings shown.
 
 Below it, five blocks:
 
 | | | |
 |---|---|---|
-| **Condition**: the pod's amber and red reasons, worst first, then the **events** log (what changed, newest first) | **Status bar**: the pod's overall status (GREEN ideal, AMBER ageing faster than ideal, RED damage likely as a red banner) and a lamp for each measure (TEMP, RH, DEW, C2H4) plus FAN. Below it the **DGS2 ethylene equivalent**: a 7-segment readout of the 1 minute average above baseline, with its status and limits | **Temperature** and **humidity** bar gauges with the green range as a light stripe, a 7-segment value, the status, chilling time, dew point and margin, and the sensor note above 95% RH. Under them, every limit in use (est. tags on estimates) and where the limits come from |
-| **Ethylene graph** (spans two columns): the reading above baseline over the last 10 min, 1 h or all, with dashed *fan on* and *fan off* lines, a shaded *within sensor noise* band, fan runs shaded blue and the load marked. In SIM the replay controls sit under it | | **Hologram** of the VESPER pod, turning over a projector disc |
+| **Condition**: the pod's amber and red reasons in a few words, worst first (the full sentence on hover), then the **events** log (what changed, newest first) | **Lamps**: one for each measure (TEMP, RH, DEW, C2H4) plus FAN, in green, amber or red. Below them **ethylene above baseline**: a 7-segment readout of the 1 minute average, coloured by its status | **Temperature** and **humidity** bar gauges with the green range as a light stripe and limit ticks, a 7-segment value coloured by its status, chilling time once it starts, the dew point margin, and a note above 95% RH |
+| **Ethylene graph** (spans two columns): the reading above baseline over the last 10 min, 1 h or all, with dashed *fan on* and *fan off* lines, a shaded *within sensor noise* band, fan runs shaded blue and the load marked. In SIM the replay controls sit under it | | **VESPER**: a 3D wireframe of the pod, turning over a projector disc |
 
-The hologram shows the pod's state, not just its shape: particles inside are ethylene above baseline (more particles, more gas, coloured by its status), the fan on the lid spins while it runs (an empty dashed mount on pods without a fan), and callouts give the pod, the gas reading and the fan state. It stands still when the system asks for reduced motion.
+The 3D pod shows its state, not just its shape: particles inside are ethylene above baseline (more particles, more gas, coloured by its status), the fan on the lid spins while it runs (an empty dashed mount on pods without a fan), and callouts give the pod, the gas reading and the fan state. It stands still when the system asks for reduced motion.
 
 **On the bezel**
 
-- **POD 01 to 04**: each key has a lamp for its readiness (amber = eat now, green = ready, dim = soon, red = spoilage seen), so the eat order reads at a glance from any pod.
+- **POD 01 to 04**: each key's lamp is that pod's overall condition (green, amber or red), so every pod reads at a glance.
 - **SOURCE**: LIVE or SIM.
 - **DISPLAY** rocker: switches the screen off and on.
 - **ANNUNCIATOR**: *Master caution* lights for any new caution or warning and flashes until pressed; *Lamp test* lights every lamp and segment for a moment (it also runs at power-up).
@@ -61,9 +61,8 @@ Every decision has a reason the console can print.
 1. **Temperature correction first.** `corrected = reading - 120 ppb/&deg;C x (T - T at baseline)`. The slope is `sensor.tempSlopePpbPerC`.
 2. **Rise** = corrected reading minus the baseline (the mean of the readings just before the produce went in).
 3. **Ripening rate** = how fast the rise grows over 30 minutes, in ppb/h. Fan runs and the 3 minutes after them are left out, because venting dilutes the gas and would look like the fruit got less ripe.
-4. **Readiness.** A pod steps from *Wait* to *Soon* to *Ready* to *Eat now* when its ripening rate (60 / 150 / 250 ppb/h) or its rise (150 / 400 / 700 ppb) passes a step, whichever is higher. Ripening only goes one way, so a pod never steps back during a load. These steps are placeholders until we calibrate them against daily peel scores.
-5. **Eat order** = most ripe stage first, then fastest ripening.
-6. **Fan**: the pod firmware runs it, on at baseline + 100 ppb and off at baseline + 50 ppb. The dashboard only shows it; the simulated pods follow the same thresholds, and a pod without a fan shows *Vent needed* instead.
+4. **Readiness** (worked out, not shown on the panel). A pod steps from *Wait* to *Soon* to *Ready* to *Eat now* when its ripening rate (60 / 150 / 250 ppb/h) or its rise (150 / 400 / 700 ppb) passes a step, whichever is higher. Ripening only goes one way, so a pod never steps back during a load. These steps are placeholders until we calibrate them against daily peel scores.
+5. **Fan**: the pod firmware runs it, on at baseline + 100 ppb and off at baseline + 50 ppb. The dashboard only shows it; the simulated pods follow the same thresholds, and a pod without a fan shows *Vent needed* instead.
 
 ## Condition limits
 
@@ -76,7 +75,7 @@ Every limit is in [`js/thresholds.js`](js/thresholds.js); no UI code holds one. 
 | Dew point margin (temperature minus dew point, Magnus formula) | 2 °C or more | under 2 °C (est.) | under 1 °C |
 | Ethylene, 1 min average above the pod baseline | up to 50 ppb | above 50 ppb | above 100 ppb for 10 min (est.) |
 
-- **AMBER is calm**: a colour change and a log entry, no master caution. At an ordinary 22 °C room the pod sits on amber most of the time, as expected. **RED** turns the status bar into a red banner and lights master warning.
+- **AMBER is calm**: a colour change and a log entry, no master caution. At an ordinary 22 °C room the pod sits on amber most of the time, as expected. **RED** lights the measure's lamp and its reason in red and lights master warning.
 - Every amber or red shows its reason in plain words, for example *11.2 °C: below 13 °C, chilling risk for sensitive fruit (1 h 20 min so far)*.
 - A new status must hold 10 min (est.) before it shows, except below 0 °C, and a RED whose own time span (or the 2 h of chilling) has already run.
 - **Chilling time** adds up whenever the pod is below 13 °C and never resets. In live mode it includes stored readings older than the 12 hours on screen.
@@ -111,7 +110,7 @@ js/feeds.js       live readings from Supabase (and the practice feed)
 js/model.js       Series (temperature correction, rates) and the rule set
 js/data.js        Experiment 3 reconstruction, simulated pods, CSV import
 js/charts.js      7-segment readout, ethylene trace and bar gauges (SVG)
-js/pod.js         the pod hologram (canvas)
+js/pod.js         the 3D pod (canvas)
 bridge/           dgs2_bridge.py (sensor laptop to Supabase) and .env.example
 supabase/         schema.sql (tables; public read, sensor-only write)
 js/app.js         wiring, replay clock, rendering

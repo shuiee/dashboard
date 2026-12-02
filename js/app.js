@@ -221,25 +221,6 @@
     return { pc: P.cfg || pc, P, i, st, now: t, cond: P.cond.at(i) };
   }
 
-  /** 'wait' | 'soon' | 'ready' | 'now' | 'spoiled', or null when nothing is loaded. */
-  function stageOf(v) {
-    if (!v || v.offline || !v.st || !v.st.loaded || v.st.stage == null) return null;
-    if (v.st.flags.CAM === 'warning') return 'spoiled';
-    return cfg.eat.stages[v.st.stage].key;
-  }
-
-  /** Eat order: most ripe stage first, then fastest ripening. */
-  function eatOrder(views) {
-    const score = v => (v.st.flags.CAM === 'warning' ? 9 : v.st.stage);
-    const rate = v => (Number.isFinite(v.st.rate30) ? v.st.rate30 : -Infinity);
-    const rank = {};
-    views.map((v, k) => ({ k, v }))
-      .filter(o => stageOf(o.v) != null)
-      .sort((a, b) => score(b.v) - score(a.v) || rate(b.v) - rate(a.v))
-      .forEach((o, n) => { rank[o.k] = n + 1; });
-    return rank;
-  }
-
   function ventState(v) {
     if (v.offline || !v.st) return null;
     const st = v.st, pc = v.pc;
@@ -247,8 +228,6 @@
     if (st.vent.advised && !pc.fan) return 'VENT NEEDED';
     return null;
   }
-
-  const ordinal = n => n + (n === 1 ? 'ST' : n === 2 ? 'ND' : n === 3 ? 'RD' : 'TH');
 
   /* ================= panel build ================= */
   const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
@@ -279,17 +258,6 @@
       box.appendChild(d);
       S.lampEls[key] = { lamp: d.firstChild, wrap: d, label };
     });
-    // the limits in use and where they come from
-    $('limits').innerHTML =
-      '<p><b>T</b> GREEN ' + L.temp.green[0] + '-' + L.temp.green[1] + ' °C · RED &gt;' + L.temp.redAbove + ' ' + L.temp.redAboveSustainMin + ' MIN, &lt;' +
-        L.temp.chillBelow + ' ' + L.temp.chillRedAfterH + ' H TOTAL' + ', &lt;' + L.temp.freezeBelow + '</p>' +
-      '<p><b>RH</b> GREEN ' + L.rh.green[0] + '-' + L.rh.green[1] + '% · RED &lt;' + L.rh.redBelow + ' ' + L.rh.redBelowSustainMin + ' MIN' +
-        ', &gt;' + L.rh.redAbove + ' ' + L.rh.redAboveSustainMin / 60 + ' H' + '</p>' +
-      '<p><b>DEW</b> RED MARGIN &lt;' + L.dewPointMargin.redBelow + ' °C · AMBER &lt;' + L.dewPointMargin.amberBelow +
-        ' · HOLD ' + L.debounceMin + ' MIN' + '</p>' +
-      '<p class="src">' + F.LIMITS_SOURCE + '</p>';
-    $('ethLim').innerHTML = 'AMBER &gt;' + L.ethylene.amberAbove + ' · RED &gt;' + L.ethylene.redAbove + ' FOR ' + L.ethylene.redSustainMin + ' MIN' +
-      ' · FAN ON +' + L.ethylene.fanOn + ' / OFF +' + L.ethylene.fanOff;
   }
 
   function buildPodKeys() {
@@ -361,17 +329,16 @@
     const w = windowOf(v.P, t);
     setText($('ax0'), w.axis[0]); setText($('ax1'), w.axis[1]); setText($('ax2'), w.axis[2]);
     const none = v.offline || !v.P || !v.P.series.length || !c || !Number.isFinite(c.E);
-    let r = { min: NaN, max: NaN };
     const E = L.ethylene;
     if (none) {
       S.trace.plot({ x: w.x, iEnd: -1, msg: liveEmptyMsg(v) });
     } else {
       const s = v.P.series, iEnd = s.indexAt(t);
-      r = S.trace.plot({
+      S.trace.plot({
         t: s.t, y: ethSeries(v.P), iEnd, x: w.x, minSpan: 80, dec: 0, color: cols.eth === 'off' ? 'green' : cols.eth,
         loadT: s.loadT, fans: clipIntervals(v.P, iEnd, t).on, include: [0, E.fanOn + 15],
         lines: [{ v: E.fanOn, label: 'FAN ON +' + E.fanOn }, { v: E.fanOff, label: 'FAN OFF +' + E.fanOff, below: true }],
-        bands: [{ lo: 0, hi: E.noiseBand, label: 'WITHIN SENSOR NOISE' }],
+        bands: [{ lo: 0, hi: E.noiseBand, label: 'SENSOR NOISE' }],
       });
     }
     if (S.test) S.ethSeg.set('8888', 'green', 'Lamp test');
@@ -380,8 +347,7 @@
       const d = Math.max(-999, Math.min(9999, Math.round(c.E)));
       S.ethSeg.set(padTo(String(d), 4), cols.eth, 'DGS2 ethylene equivalent, ' + d + ' ppb above baseline, ' + word('eth', c));
     }
-    setHtml($('ethWord'), S.test ? '' : colorSpan(cols.eth, none ? (v.noSensor ? 'NO SENSOR' : 'NO SIGNAL') : word('eth', c)));
-    setText($('ethMm'), 'MIN ' + fmt.num(r.min, 0) + ' · MAX ' + fmt.num(r.max, 0) + ' · ' + (S.win ? w.axis[0].slice(1) : 'ALL'));
+    setHtml($('ethWord'), S.test || !none ? '' : colorSpan('off', v.noSensor ? 'NO SENSOR' : 'NO SIGNAL'));
   }
 
   /** Temperature and humidity gauges: value, status, chilling time, dew point and the sensor note. */
@@ -391,12 +357,9 @@
     const tStr = S.test ? '88.8' : tOk ? padTo(c.T.toFixed(1), 4) : '--.-';
     const hStr = S.test ? '88.8' : hOk ? padTo(c.H.toFixed(1), 4) : '--.-';
     const line = (cls, html) => '<span class="small ' + cls + '">' + html + '</span>';
-    const tLines = c ? line('', colorSpan(cols.temp, word('temp', c))) +
-      line('', 'CHILL &lt;' + L.temp.chillBelow + ' °C: ' + (c.chillS < 60 ? 'NONE' : ST.dur(c.chillS).toUpperCase())) : '';
-    const hLines = c ? line('', colorSpan(cols.rh, word('rh', c))) +
-      line('', colorSpan(cols.dew, 'DEW ' + (Number.isFinite(c.dp) ? c.dp.toFixed(1) + ' °C' : '--'))) +
-      line('', colorSpan(cols.dew, 'MARGIN ' + (Number.isFinite(c.margin) ? c.margin.toFixed(1) + ' °C' : '--'))) +
-      (c.sensorNote ? line('g-note', 'SENSOR NEAR ITS RATED LIMIT, READING LESS RELIABLE') : '') : '';
+    const tLines = c && c.chillS >= 60 ? line('', 'CHILLED ' + ST.dur(c.chillS).toUpperCase()) : '';
+    const hLines = c ? line('', colorSpan(cols.dew, 'DEW MARGIN ' + (Number.isFinite(c.margin) ? c.margin.toFixed(1) + ' °C' : '--'))) +
+      (c.sensorNote ? line('g-note', 'NEAR SENSOR LIMIT') : '') : '';
     S.gTemp.set(tOk ? c.T : NaN, S.test ? 'green' : cols.temp, tStr,
       tOk ? 'Temperature ' + c.T.toFixed(1) + ' C, ' + word('temp', c) : 'Temperature, no data', tLines, S.test);
     S.gRh.set(hOk ? c.H : NaN, S.test ? 'green' : cols.rh, hStr,
@@ -407,9 +370,8 @@
   function renderCondition(v, cols) {
     const c = !v.offline && v.cond;
     const s = S.test ? ST.GREEN : c ? c.overall : ST.NONE;
-    const words = { [ST.GREEN]: 'GREEN · IDEAL', [ST.AMBER]: 'AMBER · AGEING FASTER THAN IDEAL', [ST.RED]: 'RED · DAMAGE LIKELY', [ST.NONE]: 'NO DATA' };
-    setAttr($('condBar'), 'data-s', String(s));
-    setText($('condWord'), words[s]);
+    const words = { [ST.GREEN]: 'Green, ideal', [ST.AMBER]: 'Amber, ageing faster than ideal', [ST.RED]: 'Red, damage likely', [ST.NONE]: 'No data' };
+    setAttr($('condBar'), 'aria-label', 'Overall condition: ' + words[s]);
     const Lm = S.lampEls;
     for (const k of ST.MEASURES) {
       const col = S.test ? 'green' : cols[k] === 'off' ? '' : cols[k];
@@ -423,15 +385,13 @@
     setText($('condPod'), 'POD ' + pad2(S.sel + 1));
     const list = c ? ST.reasons(c) : [];
     const html = !c ? '<li class="rs none">' + (v.noSensor ? 'NO SENSOR ON THIS POD' : 'NO READINGS YET') + '</li>'
-      : list.length ? list.map(x => '<li class="rs" data-s="' + x.s + '" title="' + x.text.replace(/"/g, '&quot;') + '"><span class="lamp sm" data-c="' + ST.COLOR[x.s] + '"></span><span>' + x.text + '</span></li>').join('')
-      : '<li class="rs none"><span class="lamp sm" data-c="green"></span><span>All four measures in the green</span></li>';
+      : list.length ? list.map(x => '<li class="rs" data-s="' + x.s + '" title="' + x.detail.replace(/"/g, '&quot;') + '"><span class="lamp sm" data-c="' + ST.COLOR[x.s] + '"></span><span>' + x.text + '</span></li>').join('')
+      : '<li class="rs none"><span class="lamp sm" data-c="green"></span><span>All in range</span></li>';
     setHtml($('reasons'), html);
   }
 
   function renderHolo(v, cols) {
-    const stage = stageOf(v);
-    const wordS = v.noSensor ? 'NO SENSOR' : v.offline ? 'NO SIGNAL' : !v.st ? 'NO DATA' : !v.st.loaded ? 'EMPTY'
-      : stage === 'spoiled' ? 'CHECK' : cfg.eat.stages[v.st.stage].word.toUpperCase();
+    const wordS = v.noSensor ? 'NO SENSOR' : v.offline ? 'NO SIGNAL' : !v.st ? 'NO DATA' : !v.st.loaded ? 'EMPTY' : '';
     const vs = ventState(v);
     S.pod.update({
       id: 'POD ' + pad2(S.sel + 1), word: wordS, on: S.power, test: S.test,
@@ -441,17 +401,15 @@
     setText($('holoState'), wordS);
   }
 
-  function renderStatus(v, rank) {
+  function renderStatus(v) {
     const k = S.sel;
     let s = 'POD ' + pad2(k + 1); // the panel never says what is inside a pod
     if (v.noSensor) s += ' · NO SENSOR';
     else if (v.offline) s += ' · NO SIGNAL';
     else if (v.st) {
-      const stage = stageOf(v);
-      s += ' · ' + (stage === 'spoiled' ? 'CHECK' : !v.st.loaded ? 'EMPTY' : cfg.eat.stages[v.st.stage].word.toUpperCase());
+      if (!v.st.loaded) s += ' · EMPTY';
       const vs = ventState(v);
       if (vs) s += ' · ' + vs;
-      if (rank[k]) s += ' · EAT ORDER ' + rank[k];
     }
     setText($('stPod'), s);
     setText($('clk'), 'GMT ' + fmt.gmt(S.mode === 'live' ? F.feeds.serverNow() : S.runStartMs + S.simT * 1000));
@@ -481,7 +439,7 @@
     setText($('unitSensor'), cfg.sensor.model + (LP && LP.meta.serial ? ' · SN ' + LP.meta.serial : ''));
   }
 
-  function renderPodKeys(views, rank) {
+  function renderPodKeys(views) {
     // each key's lamp is that pod's overall condition: green, amber or red
     views.forEach((v, k) => {
       const b = S.podEls[k];
@@ -489,7 +447,7 @@
       setAttr(b, 'aria-selected', String(k === S.sel));
       setAttr(b.firstChild, 'data-c', S.test ? 'green' : col === 'off' ? '' : col);
       const cond = v.noSensor ? 'no sensor' : v.offline ? 'no signal' : v.cond ? ST.WORD[v.cond.overall].toLowerCase() : 'no data';
-      const label = 'POD ' + pad2(k + 1) + ': condition ' + cond + (rank[k] ? ', eat ' + ordinal(rank[k]).toLowerCase() : '');
+      const label = 'POD ' + pad2(k + 1) + ': condition ' + cond;
       setAttr(b, 'aria-label', label);
       setAttr(b, 'title', label);
     });
@@ -525,8 +483,9 @@
       const li = document.createElement('li');
       li.className = 'ev';
       li.dataset.sev = e.sev;
+      if (e.s != null) li.dataset.s = String(e.s);
       const tm = document.createElement('span'); tm.className = 'tm'; tm.textContent = gmtTime(wallMs(e.t));
-      const tx = document.createElement('span'); tx.className = 'tx2'; tx.textContent = e.text.toUpperCase(); tx.title = e.text;
+      const tx = document.createElement('span'); tx.className = 'tx2'; tx.textContent = e.text.toUpperCase(); tx.title = e.detail || e.text;
       li.append(tm, tx);
       ol.appendChild(li);
     }
@@ -571,7 +530,6 @@
   function updateUI() {
     const views = cfg.pods.map((_, k) => view(k));
     const v = views[S.sel];
-    const rank = eatOrder(views);
 
     if (S.mode === 'live' && S.live) {
       Object.values(S.live.pods).forEach(LP => {
@@ -585,13 +543,13 @@
 
     const events = currentEvents();
     renderPlates();
-    renderStatus(v, rank);
+    renderStatus(v);
     const cols = S.test ? { eth: 'green', temp: 'green', rh: 'green', dew: 'green', pod: 'green' } : colorsOf(v);
     renderCondition(v, cols);
     renderEth(v, cols);
     renderGauges(v, cols);
     renderHolo(v, cols);
-    renderPodKeys(views, rank);
+    renderPodKeys(views);
     renderEvents(events);
     renderMaster(events);
     renderReplay();

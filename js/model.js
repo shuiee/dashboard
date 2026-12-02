@@ -245,23 +245,22 @@
 
     if (series.loadT != null && prev && prev.t < series.loadT && t >= series.loadT) {
       const b = series.base;
-      add('INFO', 'Produce loaded. Baseline ' + F.fmt.num(b.raw, 1) + ' ppb at ' + F.fmt.num(b.temp, 2) +
-        ' C (' + b.n + ' samples)');
+      add('INFO', 'Loaded, baseline ' + F.fmt.num(b.raw, 0) + ' ppb');
     }
 
-    // The log records what changed in the pod. Readiness (when to eat) lives on the panel, not here.
+    // The log records what changed in the pod. The panel never says when to eat.
 
     // Fan and vent advice
     const pFan = prev ? prev.fan : 0;
     if (st.fan && !pFan) {
-      add('ADVS', 'Fan on at ' + F.fmt.signed(prev ? prev.delta : st.delta) + ' ppb (fan-on threshold ' + F.LIMITS.ethylene.fanOn + ')');
+      add('ADVS', 'Fan on at ' + F.fmt.signed(prev ? prev.delta : st.delta) + ' ppb');
     } else if (!st.fan && pFan) {
-      add('INFO', 'Fan off at ' + F.fmt.signed(st.delta) + ' ppb (fan-off threshold ' + F.LIMITS.ethylene.fanOff + ')');
+      add('INFO', 'Fan off at ' + F.fmt.signed(st.delta) + ' ppb');
     }
     if (!pod.fan) {
       const pAdv = prev ? prev.vent.advised : false;
-      if (st.vent.advised && !pAdv) add('ADVS', 'Vent advised at ' + F.fmt.signed(st.delta) + ' ppb (fan-on threshold ' + F.LIMITS.ethylene.fanOn + '). No fan fitted');
-      if (!st.vent.advised && pAdv) add('INFO', 'Vent no longer advised at ' + F.fmt.signed(st.delta) + ' ppb');
+      if (st.vent.advised && !pAdv) add('ADVS', 'Vent needed at ' + F.fmt.signed(st.delta) + ' ppb');
+      if (!st.vent.advised && pAdv) add('INFO', 'Vent cleared at ' + F.fmt.signed(st.delta) + ' ppb');
     }
 
     for (const col of COLS) {

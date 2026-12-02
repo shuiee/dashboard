@@ -123,7 +123,8 @@
         this.events.push({
           t, pod: this.podId, cond: k, s: st,
           sev: st === RED ? 'WARN' : 'INFO', // AMBER is calm: logged, no master caution
-          text: st === GREEN ? NAMES[k] + ' back to GREEN' : NAMES[k] + ' ' + WORD[st] + ': ' + reason(k, row),
+          text: st === GREEN ? NAMES[k] + ' back to green' : short(k, row),
+          detail: st === GREEN ? '' : reason(k, row),
         });
       }
     }
@@ -207,13 +208,32 @@
     }
   }
 
-  /** Amber and red reasons for a row, worst first. */
+  /** The same reason in a few words, for the panel. The full sentence goes on hover. */
+  function short(k, row) {
+    const L = F.LIMITS, r = row.m[k];
+    const forD = r.d ? ' for ' + dur(r.d) : '';
+    switch (r.key) {
+      case 'freeze': return 'Below ' + L.temp.freezeBelow + ' °C';
+      case 'chill': return 'Below ' + L.temp.chillBelow + ' °C, ' + dur(row.chillS) + ' total';
+      case 'hot': case 'hotSoon': return 'Above ' + L.temp.redAbove + ' °C' + forD;
+      case 'warm': return 'Above ' + L.temp.green[1] + ' °C';
+      case 'wet': case 'wetSoon': return 'Above ' + L.rh.redAbove + '% RH' + forD;
+      case 'humid': return 'Above ' + L.rh.green[1] + '% RH';
+      case 'dry': case 'drySoon': return 'Below ' + L.rh.redBelow + '% RH' + forD;
+      case 'dryish': return 'Below ' + L.rh.green[0] + '% RH';
+      case 'dewRed': case 'dewAmber': return 'Dew margin ' + row.margin.toFixed(1) + ' °C';
+      case 'ethRed': case 'ethSoon': case 'ethAmber': return 'Ethylene +' + Math.round(row.E) + ' ppb' + forD;
+      default: return '';
+    }
+  }
+
+  /** Amber and red reasons for a row, worst first: short text, full sentence as detail. */
   function reasons(row) {
     if (!row) return [];
     return MEASURES.filter(k => row.m[k].s >= AMBER)
       .sort((a, b) => row.m[b].s - row.m[a].s)
-      .map(k => ({ k, s: row.m[k].s, text: reason(k, row) }));
+      .map(k => ({ k, s: row.m[k].s, text: short(k, row), detail: reason(k, row) }));
   }
 
-  F.status = { Conditions, reasons, reason, dewPoint, dur, MEASURES, NAMES, WORD, COLOR, GREEN, AMBER, RED, NONE };
+  F.status = { Conditions, reasons, reason, short, dewPoint, dur, MEASURES, NAMES, WORD, COLOR, GREEN, AMBER, RED, NONE };
 })();

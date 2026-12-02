@@ -237,7 +237,7 @@
         lines.forEach((ln, i) => { ctx.fillStyle = ln[1]; ctx.fillText(ln[0], xEdge, y - 9 - (lines.length - 1 - i) * 15); });
       };
       const word = s.test ? 'LAMP TEST' : s.word;
-      callout(rings.lidT[6], -1, h * 0.22, [[s.id, '#C4D6CC'], [word, s.color === 'amber' ? '#FFB33D' : '#E6EEF0']]);
+      callout(rings.lidT[6], -1, h * 0.22, word ? [[s.id, '#C4D6CC'], [word, '#E6EEF0']] : [[s.id, '#C4D6CC']]);
       callout([W / 2 + 0.16, -0.07, 0], 1, h * 0.56, [['DGS2 · C2H4', '#C4D6CC'], [Number.isFinite(s.gas) ? (s.gas >= 0 ? '+' : '') + Math.round(s.gas) + ' PPB' : 'NO DATA', '#' + (s.color === 'amber' ? 'FFB33D' : s.color === 'red' ? 'FF4D3D' : s.color === 'green' ? '57F7A0' : '8A969B')]]);
       callout([fr * 0.7, fy, 0], 1, h * 0.2, [['FAN', '#C4D6CC'], [s.vent ? 'VENT NEEDED' : s.fan ? 'RUNNING' : s.noFan ? 'NOT FITTED' : 'STANDBY', s.vent ? '#FFB33D' : s.fan ? '#4DB8FF' : '#E6EEF0']]);
     }
