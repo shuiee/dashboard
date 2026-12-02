@@ -31,14 +31,14 @@ Below it, five blocks:
 
 | | | |
 |---|---|---|
-| **Condition**: the pod's amber and red reasons in a few words, worst first (the full sentence on hover), then the **events** log (what changed, newest first) | **Lamps**: one for each measure (TEMP, RH, DEW, C2H4) plus FAN, in green, amber or red. Below them **ethylene above baseline**: a 7-segment readout of the 1 minute average, coloured by its status | **Temperature** and **humidity** bar gauges with the green range as a light stripe and limit ticks, a 7-segment value coloured by its status, chilling time once it starts, the dew point margin, and a note above 95% RH |
-| **Ethylene graph** (spans two columns): the reading above baseline over the last 10 min, 1 h or all, with dashed *fan on* and *fan off* lines, a shaded *within sensor noise* band, fan runs shaded blue and the load marked. In SIM the replay controls sit under it | | **VESPER**: a 3D wireframe of the pod, turning over a projector disc |
+| **Condition**: the pod's amber and red reasons in a few words, worst first (the full sentence on hover), then the **events** log (what changed, newest first) | **Lamps**: one for each measure (TEMP, RH, C2H4) plus FAN, lit pale grey (in range), orange (amber) or brick red (red). Below them **ethylene above baseline**: a 7-segment readout of the 1 minute average | **Temperature** and **humidity** bar gauges with the green range as a light stripe and limit ticks, a 7-segment value, a status square under the bar, chilling time once it starts, and a note above 95% RH |
+| **Ethylene graph** (spans two columns): the reading above baseline over the last 10 min, 1 h or all, with dashed *fan on* and *fan off* lines, a shaded *within sensor noise* band, fan runs lightly shaded and the load marked. In SIM the replay controls sit under it | | **VESPER**: a 3D wireframe of the pod, turning over a projector disc |
 
-The 3D pod shows its state, not just its shape: particles inside are ethylene above baseline (more particles, more gas, coloured by its status), the fan on the lid spins while it runs (an empty dashed mount on pods without a fan), and callouts give the pod, the gas reading and the fan state. It stands still when the system asks for reduced motion.
+The 3D pod shows its state, not just its shape: particles inside are ethylene above baseline (more particles, more gas), the fan on the lid spins while it runs (an empty dashed mount on pods without a fan), and callouts give the pod, the gas reading and the fan state. It stands still when the system asks for reduced motion.
 
 **On the bezel**
 
-- **POD 01 to 04**: each key's lamp is that pod's overall condition (green, amber or red), so every pod reads at a glance.
+- **POD 01 to 04**: each key's lamp is that pod's overall condition (pale grey, orange or brick red), so every pod reads at a glance.
 - **SOURCE**: LIVE or SIM.
 - **DISPLAY** rocker: switches the screen off and on.
 - **ANNUNCIATOR**: *Master caution* lights for any new caution or warning and flashes until pressed; *Lamp test* lights every lamp and segment for a moment (it also runs at power-up).
@@ -66,16 +66,15 @@ Every decision has a reason the console can print.
 
 ## Condition limits
 
-Every limit is in [`js/thresholds.js`](js/thresholds.js); no UI code holds one. Each pod gets a status per measure, and the pod's status is the worst of the four:
+Every limit is in [`js/thresholds.js`](js/thresholds.js); no UI code holds one. Each pod gets a status per measure, and the pod's status is the worst of the three:
 
 | | GREEN | AMBER | RED |
 |---|---|---|---|
 | Temperature | 13 to 20 °C | 10 to 13 or 20 to 25 °C | above 25 °C for 10 min; 2 h total below 13 °C (est.); below 0 °C at once |
 | Humidity | 85 to 95% | 80 to 85 or 95 to 98% | below 80% for 10 min (est.); above 98% for 1 h (est.) |
-| Dew point margin (temperature minus dew point, Magnus formula) | 2 °C or more | under 2 °C (est.) | under 1 °C |
 | Ethylene, 1 min average above the pod baseline | up to 50 ppb | above 50 ppb | above 100 ppb for 10 min (est.) |
 
-- **AMBER is calm**: a colour change and a log entry, no master caution. At an ordinary 22 °C room the pod sits on amber most of the time, as expected. **RED** lights the measure's lamp and its reason in red and lights master warning.
+- **AMBER is calm**: a colour change and a log entry, no master caution. At an ordinary 22 °C room the pod sits on amber most of the time, as expected. **RED** lights the measure's lamp and its reason's swatch brick red and lights master warning.
 - Every amber or red shows its reason in plain words, for example *11.2 °C: below 13 °C, chilling risk for sensitive fruit (1 h 20 min so far)*.
 - A new status must hold 10 min (est.) before it shows, except below 0 °C, and a RED whose own time span (or the 2 h of chilling) has already run.
 - **Chilling time** adds up whenever the pod is below 13 °C and never resets. In live mode it includes stored readings older than the 12 hours on screen.
@@ -89,7 +88,7 @@ From the VESPER design, with NASA caution and warning practice:
 
 - **One typeface**, Share Tech Mono, in a few sizes, with wide letter spacing on labels.
 - **7-segment readouts** keep their unlit segments faintly visible, so digits never jump.
-- **Green** = in band. **Amber** = out of band or act soon. **Red** = fault, spoilage seen, or simulated data (the SIM marks). **Blue** = the fan.
+- **Colour** comes from the brand palette: charcoal #404040 (bezel), grey #9FA09F (labels), orange #E8832A, brick red #C34232 and deep red #990E0F. Readings are off-white; status colour sits only on lamps, swatches and status words. **Pale grey** = in band (GREEN). **Orange** = out of band or act soon (AMBER), and simulated data (the SIM marks). **Brick red** = fault or damage likely (RED); the lit master warning is deep red. Orange is also the brand accent: the 3D pod and the ethylene trace.
 - **Lamps glow only when lit.** An unlit lamp is a dark outline.
 - **Colour is never the only cue**: every state also carries a word, and lamps and readouts have screen reader labels.
 - **Staleness is a caution**: in live mode, a sensor that stops reporting turns amber and lights master caution.
@@ -104,7 +103,7 @@ From the VESPER design, with NASA caution and warning practice:
 index.html        the panel
 css/console.css   display tokens, layout, phone layout
 js/config.js      the pods, the Supabase URL and key, readiness steps, replay settings
-js/thresholds.js  every condition limit (temperature, RH, dew point, ethylene, fan lines)
+js/thresholds.js  every condition limit (temperature, RH, ethylene, fan lines)
 js/status.js      condition status per pod: sustain timers, chilling time, debounce, reasons
 js/feeds.js       live readings from Supabase (and the practice feed)
 js/model.js       Series (temperature correction, rates) and the rule set

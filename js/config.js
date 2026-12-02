@@ -45,7 +45,7 @@ FFOE.config = {
     livePollMs: 1000,      // one reading a second, carriage return only
   },
 
-  // Condition limits (temperature, RH, dew point, ethylene, fan thresholds) live in js/thresholds.js.
+  // Condition limits (temperature, RH, ethylene, fan thresholds) live in js/thresholds.js.
   // These are the remaining rule settings: ripening rate maths and data quality.
   rules: {
     rateWindowS: 1800,         // ripening rate is measured over 30 min

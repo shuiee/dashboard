@@ -10,7 +10,9 @@
   const F = window.FFOE;
   const NS = 'http://www.w3.org/2000/svg';
   const r1 = n => Math.round(n * 10) / 10;
-  const COLOR = { green: '#57F7A0', amber: '#FFB33D', red: '#FF4D3D', blue: '#4DB8FF', off: '#8A969B' };
+  // brand palette: status colours for lamps and squares; readings are INK, the ethylene trace is ORANGE
+  const COLOR = { green: '#D9DAD8', amber: '#E8832A', red: '#C34232', off: '#858685' };
+  const INK = '#EDEDEB', ORANGE = '#E8832A', FRAME = '#9FA09F';
 
   function el(tag, attrs, parent) {
     const e = document.createElementNS(NS, tag);
@@ -71,12 +73,12 @@
       if (this.key !== key) {
         this.key = key;
         const s = seg7(str, this.H);
-        const c = COLOR[color] || COLOR.green;
+        const c = color === 'off' ? COLOR.off : INK; // readings are off-white; status shows on the lamps
         this.svg.setAttribute('width', s.vw); this.svg.setAttribute('height', s.vh);
         this.svg.setAttribute('viewBox', '0 0 ' + s.vw + ' ' + s.vh);
         this.ghost.setAttribute('d', s.ghost); this.ghost.setAttribute('fill', c);
         this.lit.setAttribute('d', s.lit); this.lit.setAttribute('fill', c);
-        this.lit.style.filter = 'drop-shadow(0 0 6px ' + c + '80)';
+        this.lit.style.filter = 'drop-shadow(0 0 6px ' + c + '40)';
       }
       this.w.set('aria', this.svg, 'aria-label', aria);
     }
@@ -155,7 +157,7 @@
         flush();
       }
       W.set('trace', this.trace, 'd', path);
-      W.set('color', this.trace, 'stroke', COLOR[d.color] || COLOR.green);
+      W.set('color', this.trace, 'stroke', ORANGE);
       W.set('limits', this.limits, 'd', (d.limits || []).filter(v => v > a && v < b).map(v => 'M0 ' + Y(v) + 'H600').join(''));
       W.set('loadLine', this.loadLine, 'd', d.loadT != null && d.loadT >= x0 && d.loadT <= x1 ? 'M' + r1(X(d.loadT)) + ' 0V100' : '');
       W.set('fans', this.fans, 'd', (d.fans || []).map(([fa, fb]) => {
@@ -234,18 +236,19 @@
 
     /** v: value (NaN for none); color: green | amber | red | off; lines: HTML under the readout; test: light every segment */
     set(v, color, str, aria, lines, test) {
-      const c = COLOR[color] || COLOR.off;
+      const c = color === 'off' ? COLOR.off : INK;
+      const dot = COLOR[color] || COLOR.off;
       const lit = test ? SEGS : Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, (v - this.spec.lo) / (this.spec.hi - this.spec.lo))) * SEGS) : 0;
-      const key = lit + '|' + c;
+      const key = lit + '|' + c + '|' + dot;
       if (this.key !== key) {
         this.key = key;
-        this.frameOuter.setAttribute('stroke', c); this.frameInner.setAttribute('stroke', c);
+        this.frameOuter.setAttribute('stroke', FRAME); this.frameInner.setAttribute('stroke', FRAME);
         this.segs.forEach((s, n) => {
           s.setAttribute('fill', c);
           s.setAttribute('opacity', n < lit ? '1' : '0.09');
-          s.style.filter = n < lit ? 'drop-shadow(0 0 3px ' + c + '80)' : '';
+          s.style.filter = n < lit ? 'drop-shadow(0 0 3px ' + c + '50)' : '';
         });
-        this.dot.setAttribute('fill', c);
+        this.dot.setAttribute('fill', dot);
         this.dot.setAttribute('opacity', color === 'off' ? '0.15' : '1');
       }
       this.w.set('aria', this.svg, 'aria-label', aria);

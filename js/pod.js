@@ -1,7 +1,7 @@
 /*
  * pod.js
  * The VESPER pod as a hologram: a wireframe drawn on a canvas, turning slowly over a projector
- * disc, drawn in the ethylene orange over a blue projector. It is not decoration; it shows the pod's state:
+ * disc, drawn in the brand orange over a grey projector. It is not decoration; it shows the pod's state:
  *   - particles inside the pod = ethylene above baseline (more particles, more gas;
  *     green in band, amber over the vent limit, red on a sensor fault)
  *   - the fan on the lid spins while the fan runs
@@ -12,10 +12,12 @@
 (function () {
   'use strict';
   const F = window.FFOE;
-  const BLUE = [77, 184, 255];   // the projector disc
-  const LINE = [255, 179, 61];   // the pod and its callouts: the ethylene orange
+  // brand palette
+  const DISC = [159, 160, 159];  // the projector disc: brand grey
+  const LINE = [232, 131, 42];   // the pod and its callouts: brand orange
+  const INK = '#EDEDEB', LABEL = '#9FA09F';
   const rgba = (c, a) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
-  const HEX = { green: [87, 247, 160], amber: [255, 179, 61], red: [255, 77, 61], blue: BLUE, off: [138, 150, 155] };
+  const HEX = { green: [217, 218, 216], amber: LINE, red: [195, 66, 50], off: [133, 134, 133] };
   const reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
   // ---------- model ----------
@@ -114,18 +116,18 @@
       this.scale = Math.min(w * 0.62, h * 1.18) * 2.05;
       this.cx = w * 0.5; this.cy = h * 0.5;
       const flick = still ? 1 : 0.9 + 0.1 * Math.abs(Math.sin(this.tick * 0.37) * Math.sin(this.tick * 0.11));
-      const gasC = HEX[s.color] || HEX.off;
+      const gasC = s.color === 'off' ? HEX.off : LINE; // the gas is drawn in the brand orange
 
       // projector disc
       const disc = (r, y, a, ticks) => {
         ctx.beginPath();
         for (let i = 0; i <= 64; i++) { const t = i / 64 * Math.PI * 2; const q = this.proj([Math.cos(t) * r, y, Math.sin(t) * r]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); }
-        ctx.strokeStyle = rgba(BLUE, a); ctx.stroke();
+        ctx.strokeStyle = rgba(DISC, a); ctx.stroke();
         if (ticks) {
           for (let i = 0; i < ticks; i++) {
             const t = i / ticks * Math.PI * 2 - this.yaw * 0.6;
             const a1 = this.proj([Math.cos(t) * r, y, Math.sin(t) * r]), a2 = this.proj([Math.cos(t) * (r + 0.08), y, Math.sin(t) * (r + 0.08)]);
-            ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.strokeStyle = rgba(BLUE, a * 0.9); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(a2[0], a2[1]); ctx.strokeStyle = rgba(DISC, a * 0.9); ctx.stroke();
           }
         }
       };
@@ -135,7 +137,7 @@
       ctx.save();
       ctx.translate(base[0], base[1]); ctx.scale(1, ry / rx);
       const g = ctx.createRadialGradient(0, 0, 2, 0, 0, rx);
-      g.addColorStop(0, rgba(BLUE, 0.24)); g.addColorStop(1, rgba(BLUE, 0));
+      g.addColorStop(0, rgba(DISC, 0.16)); g.addColorStop(1, rgba(DISC, 0));
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
@@ -237,9 +239,9 @@
         lines.forEach((ln, i) => { ctx.fillStyle = ln[1]; ctx.fillText(ln[0], xEdge, y - 9 - (lines.length - 1 - i) * 15); });
       };
       const word = s.test ? 'LAMP TEST' : s.word;
-      callout(rings.lidT[6], -1, h * 0.22, word ? [[s.id, '#C4D6CC'], [word, '#E6EEF0']] : [[s.id, '#C4D6CC']]);
-      callout([W / 2 + 0.16, -0.07, 0], 1, h * 0.56, [['DGS2 · C2H4', '#C4D6CC'], [Number.isFinite(s.gas) ? (s.gas >= 0 ? '+' : '') + Math.round(s.gas) + ' PPB' : 'NO DATA', '#' + (s.color === 'amber' ? 'FFB33D' : s.color === 'red' ? 'FF4D3D' : s.color === 'green' ? '57F7A0' : '8A969B')]]);
-      callout([fr * 0.7, fy, 0], 1, h * 0.2, [['FAN', '#C4D6CC'], [s.vent ? 'VENT NEEDED' : s.fan ? 'RUNNING' : s.noFan ? 'NOT FITTED' : 'STANDBY', s.vent ? '#FFB33D' : s.fan ? '#4DB8FF' : '#E6EEF0']]);
+      callout(rings.lidT[6], -1, h * 0.22, word ? [[s.id, LABEL], [word, INK]] : [[s.id, LABEL]]);
+      callout([W / 2 + 0.16, -0.07, 0], 1, h * 0.56, [['DGS2 · C2H4', LABEL], [Number.isFinite(s.gas) ? (s.gas >= 0 ? '+' : '') + Math.round(s.gas) + ' PPB' : 'NO DATA', s.color === 'off' ? '#858685' : INK]]);
+      callout([fr * 0.7, fy, 0], 1, h * 0.2, [['FAN', LABEL], [s.vent ? 'VENT NEEDED' : s.fan ? 'RUNNING' : s.noFan ? 'NOT FITTED' : 'STANDBY', s.vent ? '#E8832A' : INK]]);
     }
   }
 

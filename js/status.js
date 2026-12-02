@@ -1,7 +1,7 @@
 /*
  * status.js
- * Condition status for one pod: temperature, RH, dew point and ethylene, each GREEN, AMBER
- * or RED from the limits in thresholds.js, and the pod's status = the worst of the four.
+ * Condition status for one pod: temperature, RH and ethylene, each GREEN, AMBER
+ * or RED from the limits in thresholds.js, and the pod's status = the worst of the three.
  *
  * Walks the pod's readings in time order, so it knows how long each condition has lasted:
  *   - sustain timers: RED above 25 °C, above 98 % RH, below 80 % RH and above 100 ppb only
@@ -14,17 +14,10 @@
   'use strict';
   const F = window.FFOE;
   const GREEN = 0, AMBER = 1, RED = 2, NONE = -1;
-  const MEASURES = ['temp', 'rh', 'dew', 'eth'];
-  const NAMES = { temp: 'Temperature', rh: 'Humidity', dew: 'Dew point', eth: 'Ethylene' };
+  const MEASURES = ['temp', 'rh', 'eth'];
+  const NAMES = { temp: 'Temperature', rh: 'Humidity', eth: 'Ethylene' };
   const WORD = { [GREEN]: 'GREEN', [AMBER]: 'AMBER', [RED]: 'RED', [NONE]: 'NO DATA' };
   const COLOR = { [GREEN]: 'green', [AMBER]: 'amber', [RED]: 'red', [NONE]: 'off' };
-
-  /** Magnus formula, T in °C and RH in %. */
-  function dewPoint(T, RH) {
-    const a = 17.62, b = 243.12;
-    const g = Math.log(RH / 100) + (a * T) / (b + T);
-    return (b * g) / (a - g);
-  }
 
   /** "1 h 20 min", "12 min", "under 1 min" */
   function dur(s) {
@@ -98,13 +91,9 @@
       const dryFor = run('dry', H < L.rh.redBelow);
       const ethFor = run('eth', E > L.ethylene.redAbove);
 
-      const dp = Number.isFinite(T) && Number.isFinite(H) && H > 0 ? dewPoint(T, H) : NaN;
-      const margin = T - dp;
-
       const raw = {
         temp: this.rawTemp(T, hotFor),
         rh: this.rawRh(H, wetFor, dryFor),
-        dew: this.rawDew(dp, margin),
         eth: this.rawEth(E, ethFor),
       };
 
@@ -115,7 +104,7 @@
         if (prev && prev.s !== NONE && m[k].s !== NONE && prev.s !== m[k].s) changed.push(k);
       }
       const overall = Math.max.apply(null, MEASURES.map(k => m[k].s));
-      const row = { t, T, H, dp, margin, E, chillS: this.chillS, m, overall, sensorNote: H > L.rh.sensorNoteAbove };
+      const row = { t, T, H, E, chillS: this.chillS, m, overall, sensorNote: H > L.rh.sensorNoteAbove };
       this.out.push(row);
       // the log records each change of status, with its reason at that moment
       for (const k of changed) {
@@ -146,14 +135,6 @@
       if (H < L.redBelow) return dryFor >= L.redBelowSustainMin * 60 ? { s: RED, key: 'dry', now: true, d: dryFor } : { s: AMBER, key: 'drySoon', d: dryFor };
       if (H > L.green[1]) return { s: AMBER, key: 'humid' };
       if (H < L.green[0]) return { s: AMBER, key: 'dryish' };
-      return { s: GREEN };
-    }
-
-    rawDew(dp, margin) {
-      const L = F.LIMITS.dewPointMargin;
-      if (!Number.isFinite(margin)) return { s: NONE };
-      if (margin < L.redBelow) return { s: RED, key: 'dewRed' };
-      if (margin < L.amberBelow) return { s: AMBER, key: 'dewAmber' };
       return { s: GREEN };
     }
 
@@ -199,8 +180,6 @@
       case 'dry': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', fruit losing water';
       case 'drySoon': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', RED after ' + L.rh.redBelowSustainMin + ' min';
       case 'dryish': return Math.round(H) + '% RH: below ' + L.rh.green[0] + '%, fruit drying out slowly';
-      case 'dewRed': return 'Dew point ' + f1(row.dp) + ' °C, margin ' + f1(row.margin) + ' °C: condensation likely';
-      case 'dewAmber': return 'Dew point ' + f1(row.dp) + ' °C, margin ' + f1(row.margin) + ' °C: close to condensation';
       case 'ethRed': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline for ' + dur(r.d) + ': absorber may be used up or pod not sealed';
       case 'ethSoon': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline for ' + dur(r.d) + ', RED after ' + L.ethylene.redSustainMin + ' min';
       case 'ethAmber': return 'Ethylene ' + Math.round(row.E) + ' ppb above baseline: ripening gas building up';
@@ -221,7 +200,6 @@
       case 'humid': return 'Above ' + L.rh.green[1] + '% RH';
       case 'dry': case 'drySoon': return 'Below ' + L.rh.redBelow + '% RH' + forD;
       case 'dryish': return 'Below ' + L.rh.green[0] + '% RH';
-      case 'dewRed': case 'dewAmber': return 'Dew margin ' + row.margin.toFixed(1) + ' °C';
       case 'ethRed': case 'ethSoon': case 'ethAmber': return 'Ethylene +' + Math.round(row.E) + ' ppb' + forD;
       default: return '';
     }
@@ -235,5 +213,5 @@
       .map(k => ({ k, s: row.m[k].s, text: short(k, row), detail: reason(k, row) }));
   }
 
-  F.status = { Conditions, reasons, reason, short, dewPoint, dur, MEASURES, NAMES, WORD, COLOR, GREEN, AMBER, RED, NONE };
+  F.status = { Conditions, reasons, reason, short, dur, MEASURES, NAMES, WORD, COLOR, GREEN, AMBER, RED, NONE };
 })();

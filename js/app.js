@@ -251,7 +251,7 @@
     // lamps: one per measure, plus the fan
     const box = $('lamps');
     S.lampEls = {};
-    [['temp', 'TEMP'], ['rh', 'RH'], ['dew', 'DEW'], ['eth', 'C2H4'], ['fan', 'FAN']].forEach(([key, label]) => {
+    [['temp', 'TEMP'], ['rh', 'RH'], ['eth', 'C2H4'], ['fan', 'FAN']].forEach(([key, label]) => {
       const d = document.createElement('div');
       d.className = 'lampx';
       d.innerHTML = '<span class="lamp" aria-hidden="true"></span><span>' + label + '</span>';
@@ -309,7 +309,7 @@
   function colorsOf(v) {
     const c = !v.offline && v.cond;
     const col = k => (c ? ST.COLOR[c.m[k].s] : 'off');
-    return { temp: col('temp'), rh: col('rh'), dew: col('dew'), eth: col('eth'), pod: c ? ST.COLOR[c.overall] : 'off' };
+    return { temp: col('temp'), rh: col('rh'), eth: col('eth'), pod: c ? ST.COLOR[c.overall] : 'off' };
   }
 
   /** Ethylene above baseline for every sample: the configured pod baseline, or the load-mark one. */
@@ -350,7 +350,7 @@
     setHtml($('ethWord'), S.test || !none ? '' : colorSpan('off', v.noSensor ? 'NO SENSOR' : 'NO SIGNAL'));
   }
 
-  /** Temperature and humidity gauges: value, status, chilling time, dew point and the sensor note. */
+  /** Temperature and humidity gauges: value, status, chilling time and the sensor note. */
   function renderGauges(v, cols) {
     const c = !v.offline && v.cond;
     const tOk = c && Number.isFinite(c.T), hOk = c && Number.isFinite(c.H);
@@ -358,15 +358,14 @@
     const hStr = S.test ? '88.8' : hOk ? padTo(c.H.toFixed(1), 4) : '--.-';
     const line = (cls, html) => '<span class="small ' + cls + '">' + html + '</span>';
     const tLines = c && c.chillS >= 60 ? line('', 'CHILLED ' + ST.dur(c.chillS).toUpperCase()) : '';
-    const hLines = c ? line('', colorSpan(cols.dew, 'DEW MARGIN ' + (Number.isFinite(c.margin) ? c.margin.toFixed(1) + ' °C' : '--'))) +
-      (c.sensorNote ? line('g-note', 'NEAR SENSOR LIMIT') : '') : '';
+    const hLines = c && c.sensorNote ? line('g-note', 'NEAR SENSOR LIMIT') : '';
     S.gTemp.set(tOk ? c.T : NaN, S.test ? 'green' : cols.temp, tStr,
       tOk ? 'Temperature ' + c.T.toFixed(1) + ' C, ' + word('temp', c) : 'Temperature, no data', tLines, S.test);
     S.gRh.set(hOk ? c.H : NaN, S.test ? 'green' : cols.rh, hStr,
       hOk ? 'Humidity ' + c.H.toFixed(1) + ' percent, ' + word('rh', c) : 'Humidity, no data', hLines, S.test);
   }
 
-  /** The pod's overall status, its four measures and the reasons, worst first. */
+  /** The pod's overall status, its three measures and the reasons, worst first. */
   function renderCondition(v, cols) {
     const c = !v.offline && v.cond;
     const s = S.test ? ST.GREEN : c ? c.overall : ST.NONE;
@@ -379,9 +378,9 @@
       setAttr(Lm[k].wrap, 'aria-label', ST.NAMES[k] + ' ' + (c ? word(k, c) : 'no data'));
     }
     const vs = ventState(v);
-    const fan = S.test ? 'blue' : vs === 'FAN ON' ? 'blue' : vs === 'VENT NEEDED' ? 'amber' : '';
+    const fan = S.test ? 'on' : vs === 'FAN ON' ? 'on' : vs === 'VENT NEEDED' ? 'amber' : '';
     setAttr(Lm.fan.lamp, 'data-c', fan);
-    setAttr(Lm.fan.wrap, 'aria-label', 'Fan ' + (fan === 'blue' ? 'on' : fan === 'amber' ? 'vent needed' : 'off'));
+    setAttr(Lm.fan.wrap, 'aria-label', 'Fan ' + (fan === 'on' ? 'on' : fan === 'amber' ? 'vent needed' : 'off'));
     setText($('condPod'), 'POD ' + pad2(S.sel + 1));
     const list = c ? ST.reasons(c) : [];
     const html = !c ? '<li class="rs none">' + (v.noSensor ? 'NO SENSOR ON THIS POD' : 'NO READINGS YET') + '</li>'
@@ -419,7 +418,7 @@
   function renderPlates() {
     let html;
     if (S.mode === 'replay') {
-      html = '<span><span class="c-red">SIM</span> UNIT · NOT FLIGHT</span>';
+      html = '<span><span class="c-amber">SIM</span> UNIT · NOT FLIGHT</span>';
     } else {
       const L = S.live;
       const pods = Object.values(L.pods);
@@ -544,7 +543,7 @@
     const events = currentEvents();
     renderPlates();
     renderStatus(v);
-    const cols = S.test ? { eth: 'green', temp: 'green', rh: 'green', dew: 'green', pod: 'green' } : colorsOf(v);
+    const cols = S.test ? { eth: 'green', temp: 'green', rh: 'green', pod: 'green' } : colorsOf(v);
     renderCondition(v, cols);
     renderEth(v, cols);
     renderGauges(v, cols);

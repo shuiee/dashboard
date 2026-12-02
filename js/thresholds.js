@@ -8,7 +8,7 @@
  *   FFOE.POD_BASELINE_PPB  = POD_BASELINE_PPB
  *
  * Status levels: GREEN ideal, AMBER ageing faster than ideal (calm, colour only),
- * RED damage likely (banner). A pod's status is the worst of its four measures.
+ * RED damage likely (banner). A pod's status is the worst of its three measures.
  */
 window.FFOE = window.FFOE || {};
 
@@ -31,10 +31,6 @@ FFOE.LIMITS = {
     redAbove: 98,
     redAboveSustainMin: 60,     // RED after 1 h sustained above 98 (est.), condensation likely
     sensorNoteAbove: 95         // DGS2 RH sensor near its rated limit above this
-  },
-  dewPointMargin: {             // °C, temp minus dew point
-    amberBelow: 2,              // est.
-    redBelow: 1
   },
   ethylene: {                   // ppb ABOVE the pod's baseline
     amberAbove: 50,
@@ -59,7 +55,7 @@ FFOE.POD_BASELINE_PPB = { 'POD-1': null, 'POD-2': null, 'POD-3': null, 'POD-4': 
 /* Which limits are estimates (documented in the README; not tagged on the panel). */
 FFOE.LIMITS_EST = [
   'temp.chillRedAfterH', 'rh.redBelowSustainMin', 'rh.redAboveSustainMin',
-  'dewPointMargin.amberBelow', 'ethylene.redSustainMin', 'debounceMin'
+  'ethylene.redSustainMin', 'debounceMin'
 ];
 
 FFOE.LIMITS_SOURCE = 'Limits from UC Davis Postharvest Center, FAO storage tables and our own estimates.';

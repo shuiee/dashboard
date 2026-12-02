@@ -146,7 +146,7 @@
   F.Series = Series;
 
   /* ---------- Rules ---------- */
-  // Flags kept by the rule set. Temperature, RH, dew point and ethylene status come from status.js.
+  // Flags kept by the rule set. Temperature, RH and ethylene status come from status.js.
   const COLS = ['VENT', 'DATA', 'CAM', 'PWR'];
   const COL_NAMES = { VENT: 'Vent / fan', DATA: 'Sensor data', CAM: 'Camera', PWR: 'Power' };
 
