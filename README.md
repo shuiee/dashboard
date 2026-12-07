@@ -62,7 +62,7 @@ Every decision has a reason the console can print.
 2. **Rise** = corrected reading minus the baseline (the mean of the readings just before the produce went in).
 3. **Ripening rate** = how fast the rise grows over 30 minutes, in ppb/h. Fan runs and the 3 minutes after them are left out, because venting dilutes the gas and would look like the fruit got less ripe.
 4. **Readiness** (worked out, not shown on the panel). A pod steps from *Wait* to *Soon* to *Ready* to *Eat now* when its ripening rate (60 / 150 / 250 ppb/h) or its rise (150 / 400 / 700 ppb) passes a step, whichever is higher. Ripening only goes one way, so a pod never steps back during a load. These steps are placeholders until we calibrate them against daily peel scores.
-5. **Fan**: the UNO runs it; the bridge reads its FAN ON / FAN OFF lines (`--fan-port`, see SETUP.md) and the dashboard shows it. The dashboard never switches it; the simulated pods follow the same thresholds, and a pod without a fan shows *Vent needed* instead.
+5. **Fan**: switched from the bridge window (`on` / `off`, sent to the UNO with `--fan-port`, see SETUP.md); every reading carries the fan state and the dashboard shows it. The dashboard itself never switches it; the simulated pods follow the same thresholds, and a pod without a fan shows *Vent needed* instead.
 
 ## Condition limits
 

@@ -19,6 +19,8 @@ While it runs, type a letter and press Enter:
   l   mark the load: the produce went into the pod now (the dashboard takes its baseline
       from the two minutes before this)
   c   clear the load mark
+  on  turn the fan on   (needs --fan-port: the bridge sends "on" to the fan's UNO)
+  off turn the fan off  (sends "off")
   q   quit
 
 Examples
@@ -363,22 +365,25 @@ class FakeSensor:
 
 
 # ---------------------------------------------------------------- fan (Elegoo UNO)
-class FanWatcher(threading.Thread):
-    """Listens to the fan's Arduino over USB and keeps track of whether the fan is running.
+class FanLink(threading.Thread):
+    """Switches the fan through its Arduino (UNO) and keeps track of whether it is running.
 
-    The bridge never sends anything to the Arduino; it only reads. The sketch has to print a line
-    containing FAN ON or FAN OFF (also FAN 1 / FAN 0, fan: on, ...) whenever the fan changes, and
-    ideally every few seconds as well, so a bridge started later learns the current state.
-    Opening the port restarts an UNO's sketch; that is normal for Arduino boards.
+    Type `on` or `off` in the bridge window: the bridge sends that word (plus a newline) to the UNO,
+    exactly as typing it in the Arduino Serial Monitor would, and records the new fan state.
+    If the sketch also prints lines such as FAN ON / FAN OFF (or fan: 1 / fan: 0), those are
+    picked up too, so a fan the sketch switches by itself also shows on the dashboard.
+    The bridge sends nothing to the UNO except the words you type. Opening the port restarts
+    an UNO's sketch (normal for Arduino boards), so the fan starts off.
     """
     PAT = re.compile(r"\bfan\b\W*(on|off|1|0|true|false|high|low)\b", re.I)
 
     def __init__(self, port, baud=9600, fake=False):
         super().__init__(daemon=True)
         self.port, self.baud, self.fake = port, baud, fake
-        self.state = None          # None = not heard from the Arduino yet, else 0 or 1
-        self.on_in_window = False  # was the fan on at any moment since the last average?
+        self.state = 0 if fake else None  # None = unknown until the first command or report
+        self.on_in_window = False         # was the fan on at any moment since the last average?
         self.lock = threading.Lock()
+        self.ser = None
 
     def _set(self, on):
         with self.lock:
@@ -389,7 +394,7 @@ class FanWatcher(threading.Thread):
                 self.on_in_window = True
 
     def take(self):
-        """1 if the fan ran at any point since the last call, 0 if not, None if never heard."""
+        """1 if the fan ran at any point since the last call, 0 if not, None if not known yet."""
         with self.lock:
             if self.state is None:
                 return None
@@ -397,23 +402,41 @@ class FanWatcher(threading.Thread):
             self.on_in_window = False
             return v
 
+    def command(self, word):
+        """Sends `on` or `off` to the UNO and records the state."""
+        if self.fake:
+            self._set(1 if word == "on" else 0)
+            return
+        ser = self.ser
+        if ser is None:
+            print("  fan command not sent: the UNO on %s is not connected" % self.port)
+            return
+        try:
+            ser.write((word + "\n").encode())
+            ser.flush()
+        except Exception as e:
+            print("  fan command not sent (%s)" % e)
+            return
+        self._set(1 if word == "on" else 0)
+
     def run(self):
-        if self.fake:  # made-up fan: 3 min on, 6 min off
-            t0 = time.time()
-            while True:
-                self._set(1 if ((time.time() - t0) % 540) < 180 else 0)
-                time.sleep(1)
+        if self.fake:
+            return
         try:
             import serial  # pyserial
         except ImportError:
-            print("  pyserial is missing, so the fan state cannot be read: pip3 install pyserial")
+            print("  pyserial is missing, so the fan cannot be reached: pip3 install pyserial")
             return
         said = None
         while True:
             try:
                 with serial.Serial(self.port, self.baud, timeout=2) as s:
+                    time.sleep(2)  # the UNO restarts when the port opens; wait until its sketch is running
+                    s.reset_input_buffer()
+                    self.ser = s
+                    self._set(0)  # the restart leaves the fan off
                     if said != "ok":
-                        print("  listening to the fan Arduino on %s" % self.port)
+                        print("  fan UNO connected on %s; type on or off to switch the fan" % self.port)
                     said = "ok"
                     while True:
                         line = s.readline().decode(errors="replace").strip()
@@ -421,9 +444,10 @@ class FanWatcher(threading.Thread):
                         if m:
                             self._set(1 if m.group(1).lower() in ("on", "1", "true", "high") else 0)
             except Exception as e:  # unplugged or busy: say so once, keep trying
+                self.ser = None
                 if said != "err":
-                    print("  cannot read the fan Arduino on %s (%s). Close the Arduino Serial Monitor "
-                          "and check the cable; will keep trying" % (self.port, e))
+                    print("  cannot open the fan UNO on %s (%s). Close the Arduino Serial Monitor or any other "
+                          "terminal using it, and check the cable; will keep trying" % (self.port, e))
                 said = "err"
                 time.sleep(3)
 
@@ -439,8 +463,8 @@ def main():
                     help="pod camera IP from Serial Monitor, e.g. 172.20.10.3 (or CAMERA_IP in .env)")
     ap.add_argument("--camera-every", type=float, default=30.0, help="seconds between camera frames (default 30)")
     ap.add_argument("--fan-port", default=None,
-                    help="serial port of the fan's Arduino, e.g. /dev/tty.usbserial-110 (or FAN_PORT in .env); "
-                         "'fake' for a made-up fan")
+                    help="serial port of the fan's UNO, e.g. /dev/tty.usbserial-110 (or FAN_PORT in .env); "
+                         "then type on / off in the bridge to switch the fan. 'fake' for a made-up fan")
     ap.add_argument("--fan-baud", type=int, default=9600, help="fan Arduino baud rate (default 9600)")
     ap.add_argument("--env", default=os.path.join(HERE, ".env"), help="settings file")
     ap.add_argument("--logs", default=os.path.join(HERE, "..", "logs"), help="folder for the CSV log")
@@ -502,7 +526,7 @@ def main():
 
     fan = None
     if a.fan_port:
-        fan = FanWatcher(a.fan_port, a.fan_baud, fake=a.fan_port.lower() == "fake")
+        fan = FanLink(a.fan_port, a.fan_baud, fake=a.fan_port.lower() == "fake")
         fan.start()
 
     print("Publishing %s from %s to %s" % (pod, "FAKE sensor" if a.fake else a.port, db_url or "(dry run)"))
@@ -510,8 +534,9 @@ def main():
     if a.camera:
         print("Camera frames from %s every %d s" % (a.camera, max(5, a.camera_every)))
     if fan:
-        print("Fan state from %s" % ("a made-up fan" if fan.fake else a.fan_port))
-    print("Type l + Enter when the produce goes in, c + Enter to clear, q + Enter to quit.\n")
+        print("Fan: %s. Type on + Enter or off + Enter to switch it." % ("made up (no UNO)" if fan.fake else a.fan_port))
+    print("Type l + Enter when the produce goes in, c + Enter to clear, q + Enter to quit.")
+    print("With --fan-port: on + Enter / off + Enter switch the fan.\n")
 
     buf, missed = [], 0
     next_push = time.time() + a.push_every
@@ -566,6 +591,11 @@ def main():
                 elif c == "c":
                     out.put("PATCH", this_pod, {"load_t": None})
                     print("  load mark cleared")
+                elif c in ("on", "off"):
+                    if fan:
+                        fan.command(c)
+                    else:
+                        print("  to switch the fan from here, start the bridge with --fan-port (see SETUP.md)")
                 elif c == "q":
                     raise KeyboardInterrupt
 

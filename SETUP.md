@@ -106,14 +106,17 @@ Each line it prints is one 5-second average sent to the dashboard. While it runs
 
 - `l` the produce just went in (marks the load; the baseline is the two minutes before)
 - `c` clear the load mark
+- `on` / `off` switch the fan (only when started with `--fan-port`, see below)
 - `q` quit
 
 Leave the bridge running for at least two minutes before loading the fruit, so the dashboard has a clean baseline.
 
-## Show the fan on the dashboard
+## Switch the fan from the bridge (and show it on the dashboard)
 
-The fan runs on the Elegoo UNO, so the bridge listens to the UNO as well and sends the fan state with every reading.
-The dashboard then shows the fan as RUNNING, lights the FAN lamp, shades fan runs on the graph and logs them.
+The fan runs on the Elegoo UNO, which turns it on when it receives `on` and off when it receives `off`. Instead of
+typing those in a separate terminal or the Arduino Serial Monitor, type them in the bridge window: the bridge sends
+them to the UNO and records the fan state with every reading. The dashboard then shows the fan as RUNNING, lights
+the FAN lamp, shades fan runs on the graph and logs them.
 
 1. **Database (once):** in Supabase, **SQL Editor > New query**, run:
 
@@ -121,38 +124,23 @@ The dashboard then shows the fan as RUNNING, lights the FAN lamp, shades fan run
    alter table public.readings add column if not exists fan smallint;
    ```
 
-2. **UNO sketch (once):** the sketch has to say when the fan changes. Add `Serial.begin(9600);` to `setup()` if it is not
-   there. Next to the line that turns the fan on, add `fanIsOn = true;`, and next to the line that turns it off,
-   `fanIsOn = false;`. Then add this to the sketch and call `reportFan();` at the end of `loop()`:
+2. **Close** the Arduino Serial Monitor or any other terminal that talks to the UNO. Only one program can use its port.
 
-   ```cpp
-   bool fanIsOn = false;
-   unsigned long lastReport = 0;
-
-   void reportFan() {
-     static bool lastSent = false;
-     if (fanIsOn != lastSent || millis() - lastReport > 5000) {  // on every change, and every 5 s
-       Serial.println(fanIsOn ? "FAN ON" : "FAN OFF");
-       lastSent = fanIsOn;
-       lastReport = millis();
-     }
-   }
-   ```
-
-   Upload it, then close the Arduino Serial Monitor (only one program can use the port).
-
-3. **Run the bridge with both ports.** Find the UNO's port the same way as the DGS2's (`ls /dev/tty.*` with it
-   unplugged and plugged in), then:
+3. **Find the UNO's port** the same way as the DGS2's (`ls /dev/tty.*` with it unplugged and plugged in), and start
+   the bridge with both ports:
 
    ```bash
    python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fan-port /dev/tty.usbserial-110 --fruit banana
    ```
 
-   The bridge prints `fan ON` and `fan OFF` as they happen. It only ever reads from the UNO, never sends to it.
-   Opening the port restarts the UNO's sketch, which is normal for Arduino boards. You can also put
-   `FAN_PORT=/dev/tty.usbserial-110` in `bridge/.env` instead of typing `--fan-port`.
+   Wait for `fan UNO connected`. Opening the port restarts the UNO, so the fan starts off.
 
-To test without the UNO: `--fan-port fake` runs a made-up fan (3 min on, 6 min off).
+4. **Type `on` + Enter** to start the fan and **`off` + Enter** to stop it. The bridge prints `fan ON` / `fan OFF`, and
+   the dashboard follows within about 5 seconds.
+
+You can put `FAN_PORT=/dev/tty.usbserial-110` in `bridge/.env` instead of typing `--fan-port`. If the sketch ever
+switches the fan by itself, have it print `FAN ON` / `FAN OFF` over Serial and the bridge picks that up too.
+To test without the UNO: `--fan-port fake`, then `on` / `off`.
 
 ## Try it without the sensor
 
