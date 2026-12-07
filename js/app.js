@@ -449,7 +449,7 @@
       gas: v.cond && !v.offline ? v.cond.E : NaN, reading: S.mode === 'live' && v.P && v.cond && !v.offline ? sensorAvg(v.P, v.P.series.indexAt(v.now)) : NaN, color: S.test ? 'green' : cols.eth,
       fan: S.test || vs === 'FAN ON', vent: vs === 'VENT NEEDED', noFan: !v.pc.fan,
     });
-    setText($('holoState'), wordS);
+    setText($('holoState'), ''); // the pod's callout on the left already shows this word
   }
 
   function renderStatus(v) {
