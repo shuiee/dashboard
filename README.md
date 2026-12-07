@@ -70,7 +70,7 @@ Every limit is in [`js/thresholds.js`](js/thresholds.js); no UI code holds one. 
 
 | | GREEN | AMBER | RED |
 |---|---|---|---|
-| Temperature | 13 to 20 °C | 10 to 13 or 20 to 25 °C | above 25 °C for 10 min; 2 h total below 13 °C (est.); below 0 °C at once |
+| Temperature | 18 to 27 °C (NASA cabin limits) | 13 to 18 or 27 to 30 °C, and 10 to 13 °C while chilling time builds | above 30 °C for 10 min (est.); below 10 °C; 2 h total below 13 °C (est.); below 0 °C at once |
 | Humidity | 30 to 50% (EPA ideal indoor range) | 25 to 30 or 50 to 60% | below 25% for 10 min (est.); above 60% for 1 h (EPA: keep below 60%) |
 | Ethylene, 1 min average above the pod baseline | up to 50 ppb | above 50 ppb | above 100 ppb for 10 min (est.) |
 

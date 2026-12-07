@@ -125,6 +125,7 @@
       if (T < L.chillBelow) return { s: this.chillS >= L.chillRedAfterH * 3600 ? RED : AMBER, key: 'chill', now: this.chillS >= L.chillRedAfterH * 3600 };
       if (T > L.redAbove) return hotFor >= L.redAboveSustainMin * 60 ? { s: RED, key: 'hot', now: true, d: hotFor } : { s: AMBER, key: 'hotSoon', d: hotFor };
       if (T > L.green[1]) return { s: AMBER, key: 'warm' };
+      if (T < L.green[0]) return { s: AMBER, key: 'cool' };
       return { s: GREEN };
     }
 
@@ -174,6 +175,7 @@
       case 'hot': return f1(T) + ' °C: above ' + L.temp.redAbove + ' °C for ' + dur(r.d) + ', heat damage likely';
       case 'hotSoon': return f1(T) + ' °C: above ' + L.temp.redAbove + ' °C for ' + dur(r.d) + ', RED after ' + L.temp.redAboveSustainMin + ' min';
       case 'warm': return f1(T) + ' °C: above ' + L.temp.green[1] + ' °C, ageing faster than ideal';
+      case 'cool': return f1(T) + ' °C: below ' + L.temp.green[0] + ' °C, cooler than the cabin range';
       case 'wet': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', mould risk';
       case 'wetSoon': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', RED after ' + L.rh.redAboveSustainMin / 60 + ' h';
       case 'humid': return Math.round(H) + '% RH: above normal indoor humidity (' + L.rh.green[1] + '%)';
@@ -196,6 +198,7 @@
       case 'chill': return 'Below ' + L.temp.chillBelow + ' °C, ' + dur(row.chillS) + ' total';
       case 'hot': case 'hotSoon': return 'Above ' + L.temp.redAbove + ' °C' + forD;
       case 'warm': return 'Above ' + L.temp.green[1] + ' °C';
+      case 'cool': return 'Below ' + L.temp.green[0] + ' °C';
       case 'wet': case 'wetSoon': return 'Above ' + L.rh.redAbove + '% RH' + forD;
       case 'humid': return 'Above ' + L.rh.green[1] + '% RH';
       case 'dry': case 'drySoon': return 'Below ' + L.rh.redBelow + '% RH' + forD;

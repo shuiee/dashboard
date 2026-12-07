@@ -14,14 +14,14 @@ window.FFOE = window.FFOE || {};
 
 FFOE.LIMITS = {
   temp: {                       // °C
-    green: [13, 20],
-    amber: [[10, 13], [20, 25]],
+    green: [18, 27],            // NASA-STD-3001 crew health limits for cabin air: 18 to 27 °C (team decision, Dec 2026)
+    amber: [[13, 18], [27, 30]],
     redBelow: 10,               // chilling risk for many fruits (below 10) vs sensitive fruit (10 to 13)
     chillBelow: 13,             // chilling time builds up whenever the pod is below this
     chillRedAfterH: 2,          // RED once chilling time reaches 2 h, cumulative (est.)
     freezeBelow: 0,             // RED immediately
-    redAbove: 25,
-    redAboveSustainMin: 10      // RED after 10 min sustained above 25
+    redAbove: 30,
+    redAboveSustainMin: 10      // RED after 10 min sustained above 30 (est.), heat damage
   },
   rh: {                         // %  EPA indoor guidance: below 60%, ideally 30 to 50% (team decision, Dec 2026)
     green: [30, 50],
