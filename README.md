@@ -71,7 +71,7 @@ Every limit is in [`js/thresholds.js`](js/thresholds.js); no UI code holds one. 
 | | GREEN | AMBER | RED |
 |---|---|---|---|
 | Temperature | 13 to 20 °C | 10 to 13 or 20 to 25 °C | above 25 °C for 10 min; 2 h total below 13 °C (est.); below 0 °C at once |
-| Humidity | 85 to 95% | 80 to 85 or 95 to 98% | below 80% for 10 min (est.); above 98% for 1 h (est.) |
+| Humidity | 30 to 50% (EPA ideal indoor range) | 25 to 30 or 50 to 60% | below 25% for 10 min (est.); above 60% for 1 h (EPA: keep below 60%) |
 | Ethylene, 1 min average above the pod baseline | up to 50 ppb | above 50 ppb | above 100 ppb for 10 min (est.) |
 
 - **AMBER is calm**: a colour change and a log entry, no master caution. At an ordinary 22 °C room the pod sits on amber most of the time, as expected. **RED** lights the measure's lamp and its reason's swatch brick red and lights master warning.

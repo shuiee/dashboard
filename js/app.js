@@ -244,10 +244,10 @@
       ticks: [L.temp.redAbove, L.temp.green[1], L.temp.green[0], L.temp.freezeBelow].map(v => ({ v, label: String(v) })),
     });
     S.gRh = new F.charts.Gauge($('gRh'), {
-      // Full 0 to 100% scale, so room air (about 40%) still lights the bar instead of falling off the bottom.
+      // Full 0 to 100% scale, so any reading lights the bar; green stripe = normal indoor humidity.
       name: 'HUMIDITY', unit: '%RH', lo: 0, hi: 100, band: L.rh.green,
-      ticks: [{ v: L.rh.redAbove, label: '' }, { v: L.rh.green[1], label: String(L.rh.green[1]) }, { v: L.rh.green[0], label: '' },
-        { v: L.rh.redBelow, label: String(L.rh.redBelow) }, { v: 50, label: '50' }, { v: 0, label: '0' }],
+      ticks: [{ v: 100, label: '100' }, { v: L.rh.redAbove, label: '' }, { v: L.rh.green[1], label: String(L.rh.green[1]) },
+        { v: L.rh.green[0], label: String(L.rh.green[0]) }, { v: L.rh.redBelow, label: '' }, { v: 0, label: '0' }],
     });
     S.pod = new F.Pod($('holo'));
     // lamps: one per measure, plus the fan

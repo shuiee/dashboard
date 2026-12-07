@@ -4,7 +4,7 @@
  * or RED from the limits in thresholds.js, and the pod's status = the worst of the three.
  *
  * Walks the pod's readings in time order, so it knows how long each condition has lasted:
- *   - sustain timers: RED above 25 °C, above 98 % RH, below 80 % RH and above 100 ppb only
+ *   - sustain timers: RED above 25 °C, above and below the RH red limits (thresholds.js) and above 100 ppb only
  *     once the condition has lasted its time span; below 0 °C is RED at once
  *   - chilling time: cumulative time below 13 °C, never reset; RED once it reaches 2 h
  *   - debounce: any other change of status must hold 10 min before it shows
@@ -174,9 +174,9 @@
       case 'hot': return f1(T) + ' °C: above ' + L.temp.redAbove + ' °C for ' + dur(r.d) + ', heat damage likely';
       case 'hotSoon': return f1(T) + ' °C: above ' + L.temp.redAbove + ' °C for ' + dur(r.d) + ', RED after ' + L.temp.redAboveSustainMin + ' min';
       case 'warm': return f1(T) + ' °C: above ' + L.temp.green[1] + ' °C, ageing faster than ideal';
-      case 'wet': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', condensation and mould likely';
-      case 'wetSoon': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', RED after 1 h';
-      case 'humid': return Math.round(H) + '% RH: very humid, mould risk';
+      case 'wet': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', mould risk';
+      case 'wetSoon': return Math.round(H) + '% RH: above ' + L.rh.redAbove + '% for ' + dur(r.d) + ', RED after ' + L.rh.redAboveSustainMin / 60 + ' h';
+      case 'humid': return Math.round(H) + '% RH: above normal indoor humidity (' + L.rh.green[1] + '%)';
       case 'dry': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', fruit losing water';
       case 'drySoon': return Math.round(H) + '% RH: below ' + L.rh.redBelow + '% for ' + dur(r.d) + ', RED after ' + L.rh.redBelowSustainMin + ' min';
       case 'dryish': return Math.round(H) + '% RH: below ' + L.rh.green[0] + '%, fruit drying out slowly';

@@ -23,13 +23,13 @@ FFOE.LIMITS = {
     redAbove: 25,
     redAboveSustainMin: 10      // RED after 10 min sustained above 25
   },
-  rh: {                         // %
-    green: [85, 95],
-    amber: [[80, 85], [95, 98]],
-    redBelow: 80,
-    redBelowSustainMin: 10,     // RED after 10 min sustained below 80 (est.)
-    redAbove: 98,
-    redAboveSustainMin: 60,     // RED after 1 h sustained above 98 (est.), condensation likely
+  rh: {                         // %  EPA indoor guidance: below 60%, ideally 30 to 50% (team decision, Dec 2026)
+    green: [30, 50],
+    amber: [[25, 30], [50, 60]],
+    redBelow: 25,
+    redBelowSustainMin: 10,     // RED after 10 min sustained below 25 (est.)
+    redAbove: 60,
+    redAboveSustainMin: 60,     // RED after 1 h sustained above 60 (EPA: mould risk above 60%)
     sensorNoteAbove: 95         // DGS2 RH sensor near its rated limit above this
   },
   ethylene: {                   // ppb ABOVE the pod's baseline
