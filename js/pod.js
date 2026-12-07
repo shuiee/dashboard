@@ -57,7 +57,7 @@
       this.c.setAttribute('aria-hidden', 'true');
       box.appendChild(this.c);
       this.ctx = this.c.getContext('2d');
-      this.s = { id: 'POD 01', gas: NaN, color: 'off', fan: false, vent: false, word: '', on: true, test: false };
+      this.s = { id: 'POD 01', gas: NaN, reading: NaN, color: 'off', fan: false, vent: false, word: '', on: true, test: false };
       this.yaw = 0.7; this.fanA = 0; this.scan = 0; this.last = 0; this.tick = 0;
       this.parts = [];
       for (let n = 0; n < 160; n++) this.parts.push(this.spawn(true));
@@ -240,7 +240,7 @@
       };
       const word = s.test ? 'LAMP TEST' : s.word;
       callout(rings.lidT[6], -1, h * 0.22, word ? [[s.id, LABEL], [word, INK]] : [[s.id, LABEL]]);
-      callout([W / 2 + 0.16, -0.07, 0], 1, h * 0.56, [['DGS2 · C2H4', LABEL], [Number.isFinite(s.gas) ? (s.gas >= 0 ? '+' : '') + Math.round(s.gas) + ' PPB' : 'NO DATA', s.color === 'off' ? '#858685' : INK]]);
+      callout([W / 2 + 0.16, -0.07, 0], 1, h * 0.56, [['DGS2 · C2H4', LABEL], [Number.isFinite(s.reading) ? Math.round(s.reading) + ' PPB' : Number.isFinite(s.gas) ? (s.gas >= 0 ? '+' : '') + Math.round(s.gas) + ' PPB' : 'NO DATA', s.color === 'off' ? '#858685' : INK]]);
       callout([fr * 0.7, fy, 0], 1, h * 0.2, [['FAN', LABEL], [s.vent ? 'VENT NEEDED' : s.fan ? 'RUNNING' : s.noFan ? 'NOT FITTED' : 'STANDBY', s.vent ? '#E8832A' : INK]]);
     }
   }

@@ -320,6 +320,35 @@
     return P._eth.y;
   }
 
+  /**
+   * Live mode shows what the DGS2 itself reports (the ppb the bridge prints), not a value relative to a
+   * baseline. Ethylene cannot be below zero, so a negative sensor reading (zero offset) shows as 0.
+   */
+  function sensorSeries(P) {
+    const s = P.series;
+    if (!P._raw || P._raw.n !== s.length) P._raw = { n: s.length, y: s.raw.map(r => Math.max(0, r)) };
+    return P._raw.y;
+  }
+
+  /** 1 minute average of the sensor reading up to index i, floored at 0. */
+  function sensorAvg(P, i) {
+    const s = P.series;
+    if (i < 0) return NaN;
+    let sum = 0, n = 0;
+    for (let j = i; j >= 0 && s.t[j] >= s.t[i] - L.ethylene.averageS; j--) {
+      if (Number.isFinite(s.raw[j])) { sum += s.raw[j]; n++; }
+    }
+    return n ? Math.max(0, sum / n) : NaN;
+  }
+
+  /** The pod's clean-air reading in sensor ppb, or null until a load is marked or a baseline is configured. */
+  function sensorBaseline(P) {
+    const B = F.POD_BASELINE_PPB[P.cfg.id];
+    if (typeof B === 'number') return B;
+    const b = P.series.base;
+    return P.series.loadT != null && b && !b.provisional ? b.raw : null;
+  }
+
   const word = (k, c) => (c ? ST.WORD[c.m[k].s] : 'NO DATA');
   const colorSpan = (color, text) => '<span class="c-' + color + '">' + text + '</span>';
 
@@ -330,22 +359,43 @@
     setText($('ax0'), w.axis[0]); setText($('ax1'), w.axis[1]); setText($('ax2'), w.axis[2]);
     const none = v.offline || !v.P || !v.P.series.length || !c || !Number.isFinite(c.E);
     const E = L.ethylene;
+    const live = S.mode === 'live';
+    setText($('hEth'), live ? 'ETHYLENE · DGS2 READING' : 'ETHYLENE ABOVE BASELINE');
+    setText($('hGraph'), live ? 'ETHYLENE LOG · PPB (DGS2)' : 'ETHYLENE LOG · PPB ABOVE BASELINE');
     if (none) {
       S.trace.plot({ x: w.x, iEnd: -1, msg: liveEmptyMsg(v) });
     } else {
       const s = v.P.series, iEnd = s.indexAt(t);
-      S.trace.plot({
-        t: s.t, y: ethSeries(v.P), iEnd, x: w.x, minSpan: 80, dec: 0, color: cols.eth === 'off' ? 'green' : cols.eth,
-        loadT: s.loadT, fans: clipIntervals(v.P, iEnd, t).on, include: [0, E.fanOn + 15],
-        lines: [{ v: E.fanOn, label: 'FAN ON +' + E.fanOn }, { v: E.fanOff, label: 'FAN OFF +' + E.fanOff, below: true }],
-        bands: [{ lo: 0, hi: E.noiseBand, label: 'SENSOR NOISE' }],
-      });
+      if (live) {
+        // Fan lines and the noise band sit at the pod's clean-air reading + the thresholds, once there is one.
+        const B0 = sensorBaseline(v.P);
+        const hasB = B0 != null;
+        S.trace.plot({
+          t: s.t, y: sensorSeries(v.P), iEnd, x: w.x, minSpan: 80, dec: 0, color: cols.eth === 'off' ? 'green' : cols.eth,
+          loadT: s.loadT, fans: clipIntervals(v.P, iEnd, t).on, include: hasB ? [B0 + E.fanOn + 15] : [],
+          lines: hasB ? [{ v: B0 + E.fanOn, label: 'FAN ON +' + E.fanOn }, { v: B0 + E.fanOff, label: 'FAN OFF +' + E.fanOff, below: true }] : [],
+          bands: hasB ? [{ lo: Math.max(0, B0), hi: B0 + E.noiseBand, label: 'SENSOR NOISE' }] : [],
+        });
+      } else {
+        S.trace.plot({
+          t: s.t, y: ethSeries(v.P), iEnd, x: w.x, minSpan: 80, dec: 0, color: cols.eth === 'off' ? 'green' : cols.eth,
+          loadT: s.loadT, fans: clipIntervals(v.P, iEnd, t).on, include: [0, E.fanOn + 15],
+          lines: [{ v: E.fanOn, label: 'FAN ON +' + E.fanOn }, { v: E.fanOff, label: 'FAN OFF +' + E.fanOff, below: true }],
+          bands: [{ lo: 0, hi: E.noiseBand, label: 'SENSOR NOISE' }],
+        });
+      }
     }
     if (S.test) S.ethSeg.set('8888', 'green', 'Lamp test');
     else if (none) S.ethSeg.set('----', 'off', 'Ethylene, no data');
     else {
-      const d = Math.max(-999, Math.min(9999, Math.round(c.E)));
-      S.ethSeg.set(padTo(String(d), 4), cols.eth, 'DGS2 ethylene equivalent, ' + d + ' ppb above baseline, ' + word('eth', c));
+      if (live) {
+        const r = sensorAvg(v.P, v.P.series.indexAt(t));
+        const d = Number.isFinite(r) ? Math.min(9999, Math.round(r)) : 0;
+        S.ethSeg.set(padTo(String(d), 4), cols.eth, 'DGS2 ethylene reading, ' + d + ' ppb, ' + word('eth', c));
+      } else {
+        const d = Math.max(-999, Math.min(9999, Math.round(c.E)));
+        S.ethSeg.set(padTo(String(d), 4), cols.eth, 'DGS2 ethylene equivalent, ' + d + ' ppb above baseline, ' + word('eth', c));
+      }
     }
     setHtml($('ethWord'), S.test || !none ? '' : colorSpan('off', v.noSensor ? 'NO SENSOR' : 'NO SIGNAL'));
   }
@@ -394,7 +444,7 @@
     const vs = ventState(v);
     S.pod.update({
       id: 'POD ' + pad2(S.sel + 1), word: wordS, on: S.power, test: S.test,
-      gas: v.cond && !v.offline ? v.cond.E : NaN, color: S.test ? 'green' : cols.eth,
+      gas: v.cond && !v.offline ? v.cond.E : NaN, reading: S.mode === 'live' && v.P && v.cond && !v.offline ? sensorAvg(v.P, v.P.series.indexAt(v.now)) : NaN, color: S.test ? 'green' : cols.eth,
       fan: S.test || vs === 'FAN ON', vent: vs === 'VENT NEEDED', noFan: !v.pc.fan,
     });
     setText($('holoState'), wordS);
