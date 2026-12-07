@@ -26,8 +26,10 @@ create table if not exists public.readings (
   ppb   real   not null,
   temp  real   not null,                             -- deg C
   rh    real,                                        -- % relative humidity
+  fan   smallint,                                    -- 1 = fan ran during this average (bridge --fan-port)
   n     smallint                                     -- readings in the average
 );
+alter table public.readings add column if not exists fan smallint;  -- for databases made before the fan column
 create index if not exists readings_pod_t on public.readings (pod, t);
 
 -- Access rules (row level security)

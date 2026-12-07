@@ -6,7 +6,7 @@
  *   onHistory(readings)        recent readings, oldest first, once
  *   onReading(reading)         each new reading after that
  *   onChillBefore(seconds)     chilling time in stored readings older than the history (optional)
- * A reading is { t: epoch ms, ppb, temp, rh }.
+ * A reading is { t: epoch ms, ppb, temp, rh, fan } (fan 1 = running, from the bridge's --fan-port).
  *
  * supabase: reads the pods and readings tables the bridge writes to (supabase/schema.sql),
  *           then streams new rows as they are inserted.
@@ -30,7 +30,7 @@
 
   function norm(v) {
     if (!v || typeof v !== 'object') return null;
-    const r = { t: Number(v.t), ppb: Number(v.ppb), temp: Number(v.temp), rh: v.rh == null ? NaN : Number(v.rh) };
+    const r = { t: Number(v.t), ppb: Number(v.ppb), temp: Number(v.temp), rh: v.rh == null ? NaN : Number(v.rh), fan: Number(v.fan) ? 1 : 0 };
     return Number.isFinite(r.t) && Number.isFinite(r.ppb) && Number.isFinite(r.temp) ? r : null;
   }
 
@@ -65,7 +65,7 @@
     async function fetchSince(after) {
       const out = [];
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await db.from('readings').select('t,ppb,temp,rh')
+        const { data, error } = await db.from('readings').select('*')
           .eq('pod', podId).gt('t', after).order('t', { ascending: true }).range(from, from + 999);
         if (error) throw new Error(error.message);
         data.forEach(v => { const r = norm(v); if (ok(r)) out.push(r); });

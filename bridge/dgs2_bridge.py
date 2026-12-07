@@ -24,6 +24,7 @@ While it runs, type a letter and press Enter:
 Examples
   python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fruit banana
   python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fruit banana --camera 172.20.10.3
+  python3 bridge/dgs2_bridge.py --port /dev/tty.usbserial-0001 --fan-port /dev/tty.usbserial-110 --fruit banana
   python3 bridge/dgs2_bridge.py --fake --dry-run          # no sensor, no network: test the loop
   python3 bridge/dgs2_bridge.py --fake                    # made-up readings to a real database
 
@@ -38,6 +39,7 @@ import math
 import os
 import queue
 import random
+import re
 import ssl
 import sys
 import threading
@@ -188,7 +190,17 @@ class Outbox(threading.Thread):
                 wait = self._retry_later(str(e), wait)
             except urllib.error.HTTPError as e:
                 if e.code == 400:  # the database rejected this row; retrying would block the rest
-                    print("  the database rejected a write (%s); skipped it" % _http_detail(e))
+                    why = _http_detail(e)
+                    body = item[2]
+                    if isinstance(body, dict) and "fan" in body and "fan" in why:
+                        # database made before the fan column: send the reading without it
+                        if not getattr(self, "_fan_hint", False):
+                            print("  the database has no fan column yet; sending readings without the fan state. "
+                                  "Run the fan line from SETUP.md in the Supabase SQL Editor")
+                            self._fan_hint = True
+                        body.pop("fan")
+                        continue
+                    print("  the database rejected a write (%s); skipped it" % why)
                     self.pending = None
                     continue
                 wait = self._retry_later("the database refused a write (%s)" % _http_detail(e), wait)
@@ -349,6 +361,73 @@ class FakeSensor:
         pass
 
 
+
+# ---------------------------------------------------------------- fan (Elegoo UNO)
+class FanWatcher(threading.Thread):
+    """Listens to the fan's Arduino over USB and keeps track of whether the fan is running.
+
+    The bridge never sends anything to the Arduino; it only reads. The sketch has to print a line
+    containing FAN ON or FAN OFF (also FAN 1 / FAN 0, fan: on, ...) whenever the fan changes, and
+    ideally every few seconds as well, so a bridge started later learns the current state.
+    Opening the port restarts an UNO's sketch; that is normal for Arduino boards.
+    """
+    PAT = re.compile(r"\bfan\b\W*(on|off|1|0|true|false|high|low)\b", re.I)
+
+    def __init__(self, port, baud=9600, fake=False):
+        super().__init__(daemon=True)
+        self.port, self.baud, self.fake = port, baud, fake
+        self.state = None          # None = not heard from the Arduino yet, else 0 or 1
+        self.on_in_window = False  # was the fan on at any moment since the last average?
+        self.lock = threading.Lock()
+
+    def _set(self, on):
+        with self.lock:
+            if on != self.state:
+                print("  fan %s" % ("ON" if on else "OFF"))
+            self.state = on
+            if on:
+                self.on_in_window = True
+
+    def take(self):
+        """1 if the fan ran at any point since the last call, 0 if not, None if never heard."""
+        with self.lock:
+            if self.state is None:
+                return None
+            v = 1 if (self.on_in_window or self.state) else 0
+            self.on_in_window = False
+            return v
+
+    def run(self):
+        if self.fake:  # made-up fan: 3 min on, 6 min off
+            t0 = time.time()
+            while True:
+                self._set(1 if ((time.time() - t0) % 540) < 180 else 0)
+                time.sleep(1)
+        try:
+            import serial  # pyserial
+        except ImportError:
+            print("  pyserial is missing, so the fan state cannot be read: pip3 install pyserial")
+            return
+        said = None
+        while True:
+            try:
+                with serial.Serial(self.port, self.baud, timeout=2) as s:
+                    if said != "ok":
+                        print("  listening to the fan Arduino on %s" % self.port)
+                    said = "ok"
+                    while True:
+                        line = s.readline().decode(errors="replace").strip()
+                        m = self.PAT.search(line) if line else None
+                        if m:
+                            self._set(1 if m.group(1).lower() in ("on", "1", "true", "high") else 0)
+            except Exception as e:  # unplugged or busy: say so once, keep trying
+                if said != "err":
+                    print("  cannot read the fan Arduino on %s (%s). Close the Arduino Serial Monitor "
+                          "and check the cable; will keep trying" % (self.port, e))
+                said = "err"
+                time.sleep(3)
+
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description="Publish live DGS2 readings to the dashboard.")
@@ -359,6 +438,10 @@ def main():
     ap.add_argument("--camera", default=os.environ.get("CAMERA_IP"),
                     help="pod camera IP from Serial Monitor, e.g. 172.20.10.3 (or CAMERA_IP in .env)")
     ap.add_argument("--camera-every", type=float, default=30.0, help="seconds between camera frames (default 30)")
+    ap.add_argument("--fan-port", default=None,
+                    help="serial port of the fan's Arduino, e.g. /dev/tty.usbserial-110 (or FAN_PORT in .env); "
+                         "'fake' for a made-up fan")
+    ap.add_argument("--fan-baud", type=int, default=9600, help="fan Arduino baud rate (default 9600)")
     ap.add_argument("--env", default=os.path.join(HERE, ".env"), help="settings file")
     ap.add_argument("--logs", default=os.path.join(HERE, "..", "logs"), help="folder for the CSV log")
     ap.add_argument("--fake", action="store_true", help="made-up readings, no sensor needed")
@@ -368,6 +451,8 @@ def main():
     load_env(a.env)
     if not a.camera:
         a.camera = os.environ.get("CAMERA_IP")
+    if not a.fan_port:
+        a.fan_port = os.environ.get("FAN_PORT") or None
     db_url = os.environ.get("SUPABASE_URL", "")
     if not a.dry_run:
         missing = [k for k in ("SUPABASE_URL", "SUPABASE_KEY", "SENSOR_EMAIL", "SENSOR_PASSWORD")
@@ -392,7 +477,7 @@ def main():
     log_path = os.path.join(a.logs, "%s_%s.csv" % (pod, stamp))
     log_f = open(log_path, "w", newline="")
     log = csv.writer(log_f)
-    log.writerow(["time", "epoch_ms", "ppb", "temp_c", "rh", "raw"])
+    log.writerow(["time", "epoch_ms", "ppb", "temp_c", "rh", "fan", "raw"])
 
     # Create or update this pod's row (columns not listed here, like load_t, are kept)
     meta = {"id": pod, "sensor": "FAKE" if a.fake else "DGS2", "started_at": int(time.time() * 1000),
@@ -415,10 +500,17 @@ def main():
     if a.camera:
         CameraRelay(db, pod, a.camera, a.camera_every).start()
 
+    fan = None
+    if a.fan_port:
+        fan = FanWatcher(a.fan_port, a.fan_baud, fake=a.fan_port.lower() == "fake")
+        fan.start()
+
     print("Publishing %s from %s to %s" % (pod, "FAKE sensor" if a.fake else a.port, db_url or "(dry run)"))
     print("Logging every reading to %s" % log_path)
     if a.camera:
         print("Camera frames from %s every %d s" % (a.camera, max(5, a.camera_every)))
+    if fan:
+        print("Fan state from %s" % ("a made-up fan" if fan.fake else a.fan_port))
     print("Type l + Enter when the produce goes in, c + Enter to clear, q + Enter to quit.\n")
 
     buf, missed = [], 0
@@ -432,7 +524,8 @@ def main():
             if r:
                 missed = 0
                 log.writerow([dt.datetime.now().isoformat(timespec="seconds"), now_ms,
-                              "%.1f" % r["ppb"], "%.2f" % r["temp"], "%.1f" % r["rh"], r["line"]])
+                              "%.1f" % r["ppb"], "%.2f" % r["temp"], "%.1f" % r["rh"],
+                              "" if fan is None or fan.state is None else fan.state, r["line"]])
                 log_f.flush()
                 buf.append(r)
                 if not serial_sent and getattr(sensor, "serial_no", None):
@@ -456,10 +549,13 @@ def main():
                         "rh": round(sum(x["rh"] for x in buf) / n, 1),
                         "n": n,
                     }
+                    f_on = fan.take() if fan else None
+                    if f_on is not None:  # only sent once the Arduino has reported, so older databases keep working
+                        avg["fan"] = f_on
                     out.put("POST", "readings", avg)
-                    print("%s  %7.1f ppb  %5.2f C  %4.1f %%RH  (n=%d, queued %d)" % (
-                        dt.datetime.now().strftime("%H:%M:%S"), avg["ppb"], avg["temp"], avg["rh"], n,
-                        out.backlog()))
+                    print("%s  %7.1f ppb  %5.2f C  %4.1f %%RH%s  (n=%d, queued %d)" % (
+                        dt.datetime.now().strftime("%H:%M:%S"), avg["ppb"], avg["temp"], avg["rh"],
+                        "" if f_on is None else ("  fan ON" if f_on else "  fan off"), n, out.backlog()))
                     buf = []
 
             while not cmds.empty():

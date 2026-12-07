@@ -31,7 +31,7 @@ Below it, five blocks:
 
 | | | |
 |---|---|---|
-| **Condition**: the pod's amber and red reasons in a few words, worst first (the full sentence on hover), then the **events** log (what changed, newest first) | **Lamps**: one for each measure (TEMP, RH, C2H4) plus FAN, lit pale grey (in range), orange (amber) or brick red (red). Below them the **ethylene** readout, a 1 minute average: in LIVE it is the DGS2's own reading in ppb (what the bridge prints, never below 0); in SIM it is ethylene above baseline | **Temperature** and **humidity** bar gauges with the green range as a light stripe and limit ticks, a 7-segment value, a status square under the bar, chilling time once it starts, and a note above 95% RH |
+| **Condition**: the pod's amber and red reasons in a few words, worst first (the full sentence on hover), then the **events** log (what changed, newest first) | **Lamps**: one for each measure (TEMP, RH, C2H4) plus FAN, lit pale grey (in range), orange (amber) or brick red (red). Below them the **ethylene** readout, a 1 minute average: in LIVE it is the DGS2's own reading in ppb (what the bridge prints, never below 0); in SIM it is ethylene above baseline | **Temperature** (-5 to 35 °C) and **humidity** (0 to 100%) bar gauges with the green range as a light stripe and limit ticks, a 7-segment value, a status square under the bar, chilling time once it starts, and a note above 95% RH |
 | **Ethylene graph** (spans two columns): in LIVE the DGS2 reading in ppb, in SIM the reading above baseline, over the last 10 min, 1 h or all. In LIVE the fan lines and noise band appear once the load is marked, drawn at the pod's clean-air reading plus each threshold, with dashed *fan on* and *fan off* lines, a shaded *within sensor noise* band, fan runs lightly shaded and the load marked. In SIM the replay controls sit under it | | **VESPER**: a 3D wireframe of the pod, turning over a projector disc |
 
 The 3D pod shows its state, not just its shape: particles inside are ethylene above baseline (more particles, more gas), the fan on the lid spins while it runs (an empty dashed mount on pods without a fan), and callouts give the pod, the gas reading and the fan state. It stands still when the system asks for reduced motion.
@@ -62,7 +62,7 @@ Every decision has a reason the console can print.
 2. **Rise** = corrected reading minus the baseline (the mean of the readings just before the produce went in).
 3. **Ripening rate** = how fast the rise grows over 30 minutes, in ppb/h. Fan runs and the 3 minutes after them are left out, because venting dilutes the gas and would look like the fruit got less ripe.
 4. **Readiness** (worked out, not shown on the panel). A pod steps from *Wait* to *Soon* to *Ready* to *Eat now* when its ripening rate (60 / 150 / 250 ppb/h) or its rise (150 / 400 / 700 ppb) passes a step, whichever is higher. Ripening only goes one way, so a pod never steps back during a load. These steps are placeholders until we calibrate them against daily peel scores.
-5. **Fan**: the pod firmware runs it, on at baseline + 100 ppb and off at baseline + 50 ppb. The dashboard only shows it; the simulated pods follow the same thresholds, and a pod without a fan shows *Vent needed* instead.
+5. **Fan**: the UNO runs it; the bridge reads its FAN ON / FAN OFF lines (`--fan-port`, see SETUP.md) and the dashboard shows it. The dashboard never switches it; the simulated pods follow the same thresholds, and a pod without a fan shows *Vent needed* instead.
 
 ## Condition limits
 

@@ -136,7 +136,7 @@
   function onLiveHistory(LP, list) {
     const L = S.live;
     if (L.originMs == null) L.originMs = list.length ? list[0].t : F.feeds.serverNow();
-    for (const r of list) LP.series.push({ t: liveT(r.t), raw: r.ppb, temp: r.temp, rh: r.rh, fan: 0 });
+    for (const r of list) LP.series.push({ t: liveT(r.t), raw: r.ppb, temp: r.temp, rh: r.rh, fan: r.fan || 0 });
     LP.ready = true;
     applyLiveBaseline(LP);
     rebuildLive(LP);
@@ -147,7 +147,7 @@
     const series = LP.series;
     const t = liveT(r.t);
     if (t <= series.lastT) return; // duplicate or out of order
-    const i = series.push({ t, raw: r.ppb, temp: r.temp, rh: r.rh, fan: 0 });
+    const i = series.push({ t, raw: r.ppb, temp: r.temp, rh: r.rh, fan: r.fan || 0 });
     if (series.loadT == null && !LP.autoBase && t - series.t[0] >= 60) { applyLiveBaseline(LP); rebuildLive(LP); return; }
     const st = F.rules.evaluate(series, i, LP.cfg, cfg, LP.prev, null);
     F.rules.diffEvents(LP.cfg, series, LP.prev, st, LP.events, LP.onset, cfg);
@@ -244,8 +244,10 @@
       ticks: [L.temp.redAbove, L.temp.green[1], L.temp.green[0], L.temp.freezeBelow].map(v => ({ v, label: String(v) })),
     });
     S.gRh = new F.charts.Gauge($('gRh'), {
-      name: 'HUMIDITY', unit: '%RH', lo: 70, hi: 100, band: L.rh.green,
-      ticks: [{ v: L.rh.redAbove, label: '' }, { v: L.rh.green[1], label: String(L.rh.green[1]) }, { v: L.rh.green[0], label: String(L.rh.green[0]) }, { v: L.rh.redBelow, label: String(L.rh.redBelow) }],
+      // Full 0 to 100% scale, so room air (about 40%) still lights the bar instead of falling off the bottom.
+      name: 'HUMIDITY', unit: '%RH', lo: 0, hi: 100, band: L.rh.green,
+      ticks: [{ v: L.rh.redAbove, label: '' }, { v: L.rh.green[1], label: String(L.rh.green[1]) }, { v: L.rh.green[0], label: '' },
+        { v: L.rh.redBelow, label: String(L.rh.redBelow) }, { v: 50, label: '50' }, { v: 0, label: '0' }],
     });
     S.pod = new F.Pod($('holo'));
     // lamps: one per measure, plus the fan
