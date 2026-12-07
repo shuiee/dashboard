@@ -82,7 +82,7 @@ FFOE.config = {
       // live: true = this pod has a real sensor publishing through the bridge.
       // Add live: true to another pod when its sensor is running.
       id: 'POD-1', fruit: 'Banana', note: 'Spotted, 167 g', source: 'replay', live: true,
-      label: 'EXP-03 replay', loadT: 274, fan: false, cartridge: false, power: 'usb',
+      label: 'EXP-03 replay', loadT: 274, fan: true, cartridge: false, power: 'usb',
     },
     {
       id: 'POD-2', fruit: 'Apple', note: 'Ripe', source: 'sim', profile: 'apple',
